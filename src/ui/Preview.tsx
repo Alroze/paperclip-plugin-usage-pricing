@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { usePluginAction, usePluginData } from '@paperclipai/plugin-sdk/ui';
 import type { Preview as PreviewData } from '../ledger/recorder.ts';
 import type { Batch } from '../store/db.ts';
-import { day, errorText, int, money, periodRange, type PeriodId } from './format.ts';
+import { count, day, errorText, int, money, periodRange, type PeriodId } from './format.ts';
 import { Banner, Btn, ErrorBox, Modal, Money, Skeleton, useRun } from './kit.tsx';
 
 export interface PreviewRequest { mode: 'record' | 'reverse'; from?: string; to?: string; kinds?: ('billed' | 'notional')[]; batchId?: string }
@@ -111,9 +111,9 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
               {reversing && <p>Set {int(n)} costs back to $0.00?</p>}
               <table>
                 <tbody>
-                  <tr><th scope="row">{reversing ? 'Will be reversed' : 'Will be recorded'}</th><td className="num">{int(n)} events</td><td className="num"><Money cents={data.notionalCents} /> API-equivalent<br /><Money cents={data.billedCents} /> billed estimate</td></tr>
-                  {!reversing && <tr><th scope="row">Will stay unpriced</th><td className="num">{int(data.unpriced)} events</td><td>{data.unpriced > 0 && onSeeUnpriced && <button type="button" className="link" onClick={onSeeUnpriced}>See why</button>}</td></tr>}
-                  <tr><th scope="row">Skipped</th><td className="num">{int(data.settling + data.changed + data.paused)} events</td><td className="hint">{[data.settling && `${int(data.settling)} still settling`, data.changed && `${int(data.changed)} changed by someone else`, data.paused && `${int(data.paused)} paused (API-equivalent)`].filter(Boolean).join(', ')}</td></tr>
+                  <tr><th scope="row">{reversing ? 'Will be reversed' : 'Will be recorded'}</th><td className="num">{count(n, 'event')}</td><td className="num"><Money cents={data.notionalCents} /> API-equivalent<br /><Money cents={data.billedCents} /> billed estimate</td></tr>
+                  {!reversing && <tr><th scope="row">Will stay unpriced</th><td className="num">{count(data.unpriced, 'event')}</td><td>{data.unpriced > 0 && onSeeUnpriced && <button type="button" className="link" onClick={onSeeUnpriced}>See why</button>}</td></tr>}
+                  <tr><th scope="row">Skipped</th><td className="num">{count(data.settling + data.changed + data.paused, 'event')}</td><td className="hint">{[data.settling && `${int(data.settling)} still settling`, data.changed && `${int(data.changed)} changed by someone else`, data.paused && `${int(data.paused)} paused (API-equivalent)`].filter(Boolean).join(', ')}</td></tr>
                 </tbody>
               </table>
               <p>Paperclip spend for this month goes from <strong><Money cents={data.monthBeforeCents} /></strong> to <strong><Money cents={data.monthAfterCents} /></strong>. API-equivalent costs are not billed to you.</p>
@@ -121,14 +121,14 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
                 : data.budgets.any ? <Banner tone="warn"><span>Budgets: {budgetCount || 'none'}. Agent daily cost caps: {capCount || 'none'}. <strong>Recorded costs, including API-equivalent ones, count toward them and can pause agents.</strong></span>
                   <ul>{data.budgets.budgets.map((b) => <li key={b.name}>{b.name}</li>)}{data.budgets.caps.map((c) => <li key={c.agentId}>{c.name}: daily cost cap</li>)}</ul></Banner>
                 : <p>Budgets: none. Agent daily cost caps: none. Nothing will be paused.</p>)}
-              <p className="hint">This adds {int(n)} entries to the activity log. {reversing ? 'Reversed events are not recorded again automatically.' : 'You can reverse it later.'}</p>
+              <p className="hint">This adds {count(n, 'entry')} to the activity log. {reversing ? 'Reversed events are not recorded again automatically.' : 'You can reverse it later.'}</p>
               {reversing && data.billedCents !== '0.0000000' && <p className="hint">Paperclip will show gateway events as $0.00 estimated, not as unpriced. This plugin will still list them as unpriced or not recorded.</p>}
             </>
           )}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <Btn onClick={onClose}>Cancel</Btn>
             <Btn primary disabled={busy || !n || (!reversing && data?.budgets.ok === false)} onClick={() => void confirm()}>
-              {reversing ? `Reverse ${int(n)} costs` : `Record ${int(n)} costs`}
+              {reversing ? `Reverse ${count(n, 'cost')}` : `Record ${count(n, 'cost')}`}
             </Btn>
           </div>
           {!reversing && data && <p className="sr" aria-live="polite">{int(n)} events: {money(data.notionalCents)} API-equivalent, {money(data.billedCents)} billed estimate.</p>}

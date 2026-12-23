@@ -18,7 +18,8 @@ export function classify(e: UsageEvent): Classification {
   if (e.billingType === 'subscription_overage') return { type: 'overage' };
   if (hasCost) return { type: 'billed_elsewhere' };
   if (e.inputTokens + e.cachedInputTokens + e.outputTokens <= 0 || !e.runId) return { type: 'not_covered' };
-  if (e.costStatus !== 'unpriced' && e.billingType !== 'subscription_included') return { type: 'not_covered' };
+  // A reversed gateway event cannot return to `unpriced`; our own mark keeps it covered.
+  if (e.costStatus !== 'unpriced' && e.billingType !== 'subscription_included' && !e.provenanceVersion?.startsWith(PROVENANCE_PREFIX)) return { type: 'not_covered' };
   return { type: 'usage' };
 }
 

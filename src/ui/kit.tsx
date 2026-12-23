@@ -30,7 +30,7 @@ export const css = `
 .up .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
 .up .chip{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--border);font-size:12px;white-space:nowrap}
 .up .chip.notional{border-color:#2563eb}.up .chip.billed{border-color:#d97706}.up .chip.warn{border-color:#d97706;border-style:dashed}.up .chip.ok{border-color:#16a34a}
-.up dialog{border:1px solid var(--border);border-radius:12px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 32px);background:var(--background);color:var(--foreground)}
+.up dialog{position:fixed;inset:0;margin:auto;height:fit-content;border:1px solid var(--border);border-radius:12px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 32px);background:var(--background);color:var(--foreground)}
 .up dialog::backdrop{background:rgba(0,0,0,.5)}.up .dialog-body{display:grid;gap:12px;padding:18px 20px}
 .up .skeleton{height:14px;border-radius:4px;background:var(--accent,rgba(128,128,128,.2));animation:up-pulse 1.2s ease-in-out infinite}@keyframes up-pulse{50%{opacity:.4}}
 @media (prefers-reduced-motion:reduce){.up .skeleton{animation:none}}

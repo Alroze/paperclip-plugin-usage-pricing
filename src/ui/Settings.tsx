@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { usePluginAction, usePluginData, useHostNavigation, type PluginPageProps } from '@paperclipai/plugin-sdk/ui';
 import type { SetupView } from '../views.ts';
 import { createPaperclipKey, createSecret, listSecrets, saveConfig, secretName, type ConfigInput, type SecretLite } from './api.ts';
-import { day, int, rate, rateInput } from './format.ts';
+import { count, day, int, rate, rateInput } from './format.ts';
 import { PreviewDialog } from './Preview.tsx';
 import { PriceEditor } from './PriceEditor.tsx';
 import { Banner, Btn, ErrorBox, Money, Root, Skeleton, useCanManage, useRun } from './kit.tsx';
@@ -59,7 +59,11 @@ function RouteQuestion({ companyId, route, onChanged }: { companyId: string; rou
   const remove = usePluginAction('rule.delete');
   const { busy, error, run } = useRun();
   const { rule, catalog } = route;
-  const answer = rule?.treatment === 'billed' || rule?.treatment === 'notional' ? rule.treatment : 'unsure';
+  // The choice shows at once; the saved rule replaces it when it arrives.
+  const [picked, setPicked] = useState<string | null>(null);
+  const saved = rule?.treatment === 'billed' || rule?.treatment === 'notional' ? rule.treatment : 'unsure';
+  const answer = picked ?? saved;
+  useEffect(() => { setPicked(null); }, [saved]);
   const [mode, setMode] = useState<'catalog' | 'manual' | 'blend'>(rule?.priceMode === 'override' ? (route.override?.blend ? 'blend' : 'manual') : 'catalog');
   const [key, setKey] = useState(rule?.priceKey ?? route.model);
   const base = { companyId, provider: route.provider, biller: route.biller, model: route.model };
@@ -67,12 +71,12 @@ function RouteQuestion({ companyId, route, onChanged }: { companyId: string; rou
     await save({ ...base, treatment: rule?.treatment ?? 'billed', priceSource: 'omniroute', priceMode: rule?.priceMode ?? 'catalog', priceKey: rule?.priceKey ?? route.model, confirmedFree: rule?.confirmedFree ?? false, ...patch });
     onChanged();
   });
-  const choose = (value: string) => (value === 'unsure' ? void run(async () => { await remove(base); onChanged(); }) : void put({ treatment: value }));
+  const choose = (value: string) => { setPicked(value); if (value === 'unsure') void run(async () => { await remove(base); onChanged(); }); else void put({ treatment: value }); };
   const name = `up-bill-${route.provider}-${route.model}`;
   return (
     <fieldset disabled={busy}>
       <legend>Does OmniRoute pay per token for {route.model}?</legend>
-      <span className="hint">{int(route.events)} events, provider {route.provider}. Nothing is assumed until you answer.</span>
+      <span className="hint">{count(route.events, 'event')}, provider {route.provider}. Nothing is assumed until you answer.</span>
       {[['billed', 'Yes, pay per token', 'Shown as Billed estimate'], ['notional', 'No, it uses a subscription', 'Shown as API-equivalent'], ['unsure', 'Not sure (leave unpriced)', '']].map(([v, label, h]) => (
         <label className="opt" key={v}><input type="radio" name={name} checked={answer === v} onChange={() => choose(v!)} /><span>{label}{h && <span className="hint"> ({h})</span>}</span></label>
       ))}

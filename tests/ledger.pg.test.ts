@@ -75,6 +75,8 @@ describe('ledger', { skip }, () => {
     const after = await overview(host, COMPANY, {});
     assert.equal(after.totals.notionalCents, '175.0000000', 'the estimate is still shown');
     assert.equal(after.totals.recordedNotionalCents, '0.0000000');
+    assert.deepEqual([after.totals.billedCents, after.totals.unrecorded, after.totals.notCovered], ['100.0000000', 3, 0], 'reversed gateway events stay covered');
+    assert.equal((await planRecord(host, COMPANY, {})).count, 3, 'and can be recorded again by hand');
   });
 
   test('reversed events are not recorded again automatically, but can be by hand', async () => {

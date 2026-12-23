@@ -31,6 +31,8 @@ export const rate = (cents: string | null | undefined): string => (cents === nul
 /** The same as a plain number for an input box. */
 export const rateInput = (cents: string | null | undefined): string => (cents === null || cents === undefined ? '' : exact(cents).replace(/[$,]/g, ''));
 export const int = (n: number) => n.toLocaleString('en-US');
+/** "1 event", "2 events". */
+export const count = (n: number, word: string) => `${int(n)} ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 export const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : 'never');
 export const dateTime = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { usePluginAction, usePluginData, useHostNavigation, type PluginPageProps } from '@paperclipai/plugin-sdk/ui';
 import type { ModelRow, Overview, PriceRow, UnpricedRow } from '../views.ts';
 import { DailyChart } from './Chart.tsx';
-import { CONFIDENCE, KIND, PERIODS, REASON, SOURCE, STATUS, addMoney, dateTime, day, int, isZero, money, periodRange, rate, type PeriodId } from './format.ts';
+import { CONFIDENCE, KIND, PERIODS, REASON, SOURCE, STATUS, addMoney, count, dateTime, day, int, isZero, money, periodRange, rate, type PeriodId } from './format.ts';
 import { PreviewDialog, Progress, type PreviewRequest } from './Preview.tsx';
 import { PriceEditor } from './PriceEditor.tsx';
 import { ApiEquivalent, Banner, Btn, ErrorBox, Modal, Money, Root, Skeleton, Tabs, useCanManage, useRun } from './kit.tsx';
@@ -125,11 +125,11 @@ function PageBody({ companyId }: { companyId: string }) {
           {!s.budgets.ok && <Banner tone="error">Could not check budgets ({s.budgets.errorCode}). Recording is on hold until the check works.<div><Btn onClick={refresh}>Try again</Btn></div></Banner>}
           {s.budgets.any && !s.budgetAcknowledged && (
             <Banner tone="warn">
-              {s.budgets.budgets.length > 0 && <><strong>A budget is set, and it counts API-equivalent costs.</strong><span><Money cents={s.recordedThisMonthNotionalCents} /> recorded this month was not charged, but Paperclip counts it toward this budget. It can pause agents.</span></>}
+              {s.budgets.budgets.length > 0 && <><strong>A budget is set, and it counts API-equivalent costs.</strong><span>{isZero(s.recordedThisMonthNotionalCents) ? 'API-equivalent costs you record are not charged, but Paperclip counts them toward this budget. They can pause agents.' : <><Money cents={s.recordedThisMonthNotionalCents} /> recorded this month was not charged, but Paperclip counts it toward this budget. It can pause agents.</>}</span></>}
               {s.budgets.caps.map((c) => <span key={c.agentId}><strong>{c.name} has a daily cost cap.</strong> API-equivalent costs count toward it and can stop its scheduled runs.</span>)}
               {canManage && <div className="row">
                 {!s.settings.notionalPaused && <Btn onClick={() => act(() => update({ companyId, notionalPaused: true }))}>Pause API-equivalent recording</Btn>}
-                <Btn onClick={() => setPreview({ mode: 'reverse', from: month.from, to: month.to, kinds: ['notional'] })}>Reverse this month's</Btn>
+                {!isZero(s.recordedThisMonthNotionalCents) && <Btn onClick={() => setPreview({ mode: 'reverse', from: month.from, to: month.to, kinds: ['notional'] })}>Reverse this month's</Btn>}
                 <Btn onClick={() => act(() => update({ companyId, budgetAck: s.budgets.signature }))}>Keep recording</Btn>
               </div>}
             </Banner>
@@ -151,12 +151,12 @@ function PageBody({ companyId }: { companyId: string }) {
               <div className="tiles">
                 <div className="tile notional"><span><ApiEquivalent /></span><span className="big"><Money cents={t!.notionalCents} /></span><span className="hint">not charged; <Money cents={t!.recordedNotionalCents} /> recorded</span></div>
                 <div className="tile billed"><span>Billed estimate</span><span className="big"><Money cents={t!.billedCents} /></span><span className="hint">gateway usage; <Money cents={t!.recordedBilledCents} /> recorded</span></div>
-                <div className="tile unpriced"><span>Unpriced</span><span className="big">{int(t!.unpricedEvents)} events</span><span className="hint">{int(t!.unpricedTokens)} tokens {t!.unpricedEvents > 0 && <button type="button" className="link" onClick={() => setTab('unpriced')}>Fix</button>}</span></div>
+                <div className="tile unpriced"><span>Unpriced</span><span className="big">{count(t!.unpricedEvents, 'event')}</span><span className="hint">{int(t!.unpricedTokens)} tokens {t!.unpricedEvents > 0 && <button type="button" className="link" onClick={() => setTab('unpriced')}>Fix</button>}</span></div>
               </div>
               {(!isZero(t!.externalCents) || !isZero(t!.overageCents)) && <p className="hint">Not changed by this plugin: <Money cents={t!.externalCents} /> priced by Paperclip{!isZero(t!.overageCents) && <>, <Money cents={t!.overageCents} /> billed subscription overage</>}.</p>}
               {!isZero(fees) && period !== '7d' && <p>Subscription value: <strong><Money cents={t!.notionalCents} /></strong> at API prices against <strong><Money cents={fees} /></strong> a month in fees. <span className="hint">A comparison, not money saved.</span></p>}
-              {t!.unpricedEvents > 0 && <Banner tone="warn">{int(t!.unpricedEvents)} events have no price, so the total is incomplete.<div><Btn onClick={() => setTab('unpriced')}>Fix</Btn></div></Banner>}
-              {t!.unrecorded > 0 && <Banner tone="info">These costs are only shown here. Paperclip's own totals do not include them ({int(t!.unrecorded)} events{t!.settling ? `, ${int(t!.settling)} still settling` : ''}).{canManage && <div><Btn onClick={() => setPreview({ mode: 'record' })}>Preview recording</Btn></div>}</Banner>}
+              {t!.unpricedEvents > 0 && <Banner tone="warn">{count(t!.unpricedEvents, 'event')} {t!.unpricedEvents === 1 ? 'has' : 'have'} no price, so the total is incomplete.<div><Btn onClick={() => setTab('unpriced')}>Fix</Btn></div></Banner>}
+              {t!.unrecorded > 0 && <Banner tone="info">These costs are only shown here. Paperclip's own totals do not include them ({count(t!.unrecorded, 'event')}{t!.settling ? `, ${int(t!.settling)} still settling` : ''}).{canManage && <div><Btn onClick={() => setPreview({ mode: 'record' })}>Preview recording</Btn></div>}</Banner>}
               <DailyChart data={data.daily} />
             </>
           )}
