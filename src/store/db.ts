@@ -244,26 +244,26 @@ export async function revertUnsent(db: Db, company: string, batchId: string, at:
 
 export interface Batch {
   id: string; kind: 'record' | 'reverse'; trigger: 'manual' | 'auto'; requestedBy: string; eventCount: number; notionalCents: string; billedCents: string;
-  status: 'running' | 'stopping' | 'stopped' | 'done' | 'blocked'; errorCode: string | null; createdAt: string; done: number; pending: number; attention: number;
+  status: 'running' | 'stopping' | 'stopped' | 'done' | 'blocked'; errorCode: string | null; createdAt: string; done: number; live: number; pending: number; attention: number;
 }
 export async function insertBatch(db: Db, company: string, b: { id: string; kind: string; trigger: string; requestedBy: string; previewHash: string | null; filters: unknown; eventCount: number; notionalCents: string; billedCents: string }, at: string): Promise<void> {
   await db.execute(`insert into ${db.namespace}.batches (id, company_id, kind, trigger_type, requested_by, preview_hash, filters, event_count, notional_cents, billed_cents, status, created_at, updated_at)
     values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, 'running', $11, $11)`,
     [b.id, company, b.kind, b.trigger, b.requestedBy, b.previewHash, JSON.stringify(b.filters ?? {}), b.eventCount, b.notionalCents, b.billedCents, at]);
 }
-export async function setBatchStatus(db: Db, company: string, id: string, status: Batch['status'], at: string, errorCode: string | null = null): Promise<void> {
-  await db.execute(`update ${db.namespace}.batches set status = $3, error_code = $4, updated_at = $5 where company_id = $1 and id = $2`, [company, id, status, errorCode, at]);
+export async function setBatchStatus(db: Db, company: string, id: string, status: Batch['status'], at: string, errorCode: string | null = null, doneCount: number | null = null): Promise<void> {
+  await db.execute(`update ${db.namespace}.batches set status = $3, error_code = $4, updated_at = $5, done_count = coalesce($6::integer, done_count) where company_id = $1 and id = $2`, [company, id, status, errorCode, at, doneCount]);
 }
 /** `done` = written; `pending` = still to send or resolve; `attention` = refused or changed by someone else. */
 export async function listBatches(db: Db, company: string, limit = 50): Promise<Batch[]> {
-  const rows = await db.query<Row>(`select b.id, b.kind, b.trigger_type, b.requested_by, b.event_count, b.notional_cents::text as notional_cents, b.billed_cents::text as billed_cents, b.status, b.error_code, b.created_at,
+  const rows = await db.query<Row>(`select b.id, b.kind, b.trigger_type, b.requested_by, b.event_count, b.notional_cents::text as notional_cents, b.billed_cents::text as billed_cents, b.status, b.error_code, b.created_at, b.done_count,
     count(p.cost_event_id) filter (where (b.kind = 'record' and p.state = 'recorded') or (b.kind = 'reverse' and p.state = 'reversed')) as done,
     count(p.cost_event_id) filter (where p.state in ('writing', 'uncertain', 'reversing')) as pending,
     count(p.cost_event_id) filter (where p.state in ('failed', 'superseded', 'uncertain')) as attention
     from ${db.namespace}.batches b left join ${db.namespace}.priced_events p on p.batch_id = b.id and p.company_id = b.company_id
     where b.company_id = $1 group by b.id order by b.created_at desc limit $2`, [company, limit]);
   return rows.map((r) => ({ id: r.id, kind: r.kind, trigger: r.trigger_type, requestedBy: r.requested_by, eventCount: Number(r.event_count), notionalCents: r.notional_cents, billedCents: r.billed_cents,
-    status: r.status, errorCode: r.error_code, createdAt: iso(r.created_at), done: Number(r.done), pending: Number(r.pending), attention: Number(r.attention) }));
+    status: r.status, errorCode: r.error_code, createdAt: iso(r.created_at), done: Math.max(Number(r.done), Number(r.done_count)), live: Number(r.done), pending: Number(r.pending), attention: Number(r.attention) }));
 }
 
 export async function usageModels(db: Db, company: string): Promise<string[]> {

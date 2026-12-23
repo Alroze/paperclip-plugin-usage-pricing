@@ -205,7 +205,7 @@ function PageBody({ companyId }: { companyId: string }) {
                   <tr key={b.id}><td>{dateTime(b.createdAt)}</td><td>{b.kind === 'record' ? 'Record' : 'Reverse'}{b.trigger === 'auto' ? ' (automatic)' : ''}</td><td className="mono">{b.requestedBy}</td>
                     <td className="num">{int(b.done)} of {int(b.eventCount)}</td><td className="num"><Money cents={b.notionalCents} /></td><td className="num"><Money cents={b.billedCents} /></td>
                     <td>{b.status}{b.attention ? `, ${int(b.attention)} need attention` : ''}</td>
-                    <td>{canManage && b.kind === 'record' && b.done > 0 && <Btn onClick={() => setPreview({ mode: 'reverse', batchId: b.id })}>Reverse</Btn>}</td></tr>
+                    <td>{canManage && b.kind === 'record' && b.live > 0 && <Btn onClick={() => setPreview({ mode: 'reverse', batchId: b.id })}>Reverse</Btn>}</td></tr>
                 ))}</tbody>
               </table>
             ))}

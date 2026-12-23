@@ -108,7 +108,7 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
           {!data && !error && <Skeleton />}
           {data && (
             <>
-              {reversing && <p>Set {int(n)} costs back to $0.00?</p>}
+              {reversing && <p>Set {count(n, 'cost')} back to $0.00?</p>}
               <table>
                 <tbody>
                   <tr><th scope="row">{reversing ? 'Will be reversed' : 'Will be recorded'}</th><td className="num">{count(n, 'event')}</td><td className="num"><Money cents={data.notionalCents} /> API-equivalent<br /><Money cents={data.billedCents} /> billed estimate</td></tr>

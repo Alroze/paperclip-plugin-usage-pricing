@@ -245,9 +245,9 @@ async function send(host: Host, company: string, auth: { origin: string; token: 
 async function finishBatches(host: Host, company: string): Promise<void> {
   for (const b of await listBatches(host.db, company)) {
     if (b.pending > 0 || b.status === 'done' || b.status === 'stopped') continue;
-    if (b.status === 'stopping') await setBatchStatus(host.db, company, b.id, 'stopped', nowIso(host));
+    if (b.status === 'stopping') await setBatchStatus(host.db, company, b.id, 'stopped', nowIso(host), null, b.done);
     // A batch created a moment ago may not have claimed its rows yet.
-    else if (b.done + b.attention > 0 || host.now() - Date.parse(b.createdAt) > 60_000) await setBatchStatus(host.db, company, b.id, 'done', nowIso(host));
+    else if (b.done + b.attention > 0 || host.now() - Date.parse(b.createdAt) > 60_000) await setBatchStatus(host.db, company, b.id, 'done', nowIso(host), null, b.done);
   }
 }
 

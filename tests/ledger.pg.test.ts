@@ -76,6 +76,8 @@ describe('ledger', { skip }, () => {
     assert.equal(after.totals.notionalCents, '175.0000000', 'the estimate is still shown');
     assert.equal(after.totals.recordedNotionalCents, '0.0000000');
     assert.deepEqual([after.totals.billedCents, after.totals.unrecorded, after.totals.notCovered], ['100.0000000', 3, 0], 'reversed gateway events stay covered');
+    const recordBatch = (await listBatches(host.db, COMPANY)).find((b) => b.kind === 'record')!;
+    assert.deepEqual([recordBatch.done, recordBatch.live], [3, 0], 'history keeps its count after the rows move on');
     assert.equal((await planRecord(host, COMPANY, {})).count, 3, 'and can be recorded again by hand');
   });
 

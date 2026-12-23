@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS plugin_usage_pricing_ae562c4740.batches (
   preview_hash text,
   filters jsonb NOT NULL DEFAULT '{}'::jsonb,
   event_count integer NOT NULL,
+  done_count integer NOT NULL DEFAULT 0,
   notional_cents numeric(24,7) NOT NULL DEFAULT 0,
   billed_cents numeric(24,7) NOT NULL DEFAULT 0,
   status text NOT NULL,
