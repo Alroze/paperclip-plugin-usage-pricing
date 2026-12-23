@@ -7,7 +7,6 @@
   "author": "mzaferyahsi",
   "categories": ["automation", "ui"],
   "capabilities": [
-    "companies.read",
     "access.members.read",
     "database.namespace.read",
     "database.namespace.write",
@@ -16,8 +15,6 @@
     "http.outbound",
     "secrets.read-ref",
     "activity.log.write",
-    "costs.read",
-    "agents.read",
     "instance.settings.register",
     "ui.page.register",
     "ui.sidebar.register",

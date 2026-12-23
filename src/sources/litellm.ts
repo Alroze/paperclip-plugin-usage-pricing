@@ -30,8 +30,10 @@ export function parseLiteLlm(doc: unknown, wanted: Set<string> = new Set()): Pri
 }
 
 export async function fetchLiteLlm(httpFetch: (url: string, init?: RequestInit) => Promise<Response>, wanted: Set<string>): Promise<PriceEntry[]> {
+  const get = () => httpFetch(LITELLM_URL, { method: 'GET' });
   let res: Response;
-  try { res = await httpFetch(LITELLM_URL, { method: 'GET' }); } catch { throw new PluginError('unreachable', 'Could not download the price list.'); }
+  // One retry: a single dropped connection should not leave prices a day old.
+  try { res = await get().catch(async () => { await new Promise((done) => setTimeout(done, 1500)); return get(); }); } catch (cause) { throw Object.assign(new PluginError('unreachable', 'Could not download the price list.'), { cause }); }
   if (!res.ok) throw new PluginError(`http_${res.status}`, `The price list download failed with status ${res.status}.`);
   let doc: unknown;
   try { doc = await res.json(); } catch { throw new PluginError('bad_response', 'The price list was not JSON.'); }

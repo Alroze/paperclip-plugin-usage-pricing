@@ -52,7 +52,7 @@ export function UsagePricingAgentTab({ context }: PluginDetailTabProps) {
       {capCents !== null && <div className="banner warn" role="status">This agent has a daily cost cap ({money(`${capCents}`)}). API-equivalent costs count toward it and can stop its scheduled runs.</div>}
       <p>This month (UTC): <Money cents={t.notionalCents} /> <ApiEquivalent />, <Money cents={t.billedCents} /> billed estimate, {int(t.unpricedEvents)} unpriced events.</p>
       {byModel.length === 0 && unpriced.length === 0 ? <p className="muted">No agent usage in this period.</p> : (
-        <div className="scroll"><table>
+        <div className="scroll" tabIndex={0}><table>
           <thead><tr><th scope="col">Model</th><th scope="col">Kind</th><th scope="col">Source</th><th scope="col" className="num">Cost</th><th scope="col">Ledger</th></tr></thead>
           <tbody>
             {byModel.map((r) => <tr key={r.key}><th scope="row">{r.model}</th><td>{KIND[r.kind]}</td><td>{CONFIDENCE[r.confidence]}</td><td className="num"><Money cents={r.amountCents} /></td><td>{STATUS[r.ledger]}</td></tr>)}
@@ -101,7 +101,7 @@ function RunDetails({ companyId, runId }: { companyId: string | null; runId: str
         <div className="card" key={i}>
           <div className="row spread"><h3>{l.model}</h3><span className="row">{l.kind && <span className={`chip ${l.kind}`}>{KIND[l.kind]}</span>}<span className="chip">{STATUS[l.status]}</span></span></div>
           <p><strong>{l.amountCents === null ? 'Unpriced' : <Money cents={l.amountCents} />}</strong>{l.reason && `: ${REASON[l.reason]}`}</p>
-          <div className="scroll"><table>
+          <div className="scroll" tabIndex={0}><table>
             <thead><tr><th scope="col">Tokens</th><th scope="col" className="num">Count</th>{l.calc?.rates && <th scope="col" className="num">USD per 1M</th>}</tr></thead>
             <tbody>
               <tr><th scope="row">Input</th><td className="num">{int(l.tokens.input)}</td>{l.calc?.rates && <td className="num">{rate(l.calc.rates.input)}</td>}</tr>

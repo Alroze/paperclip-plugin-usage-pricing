@@ -43,7 +43,8 @@ async function syncSource(host: Host, company: string, source: SourceId, fetchEn
     status = { lastAttempt: at, lastSuccess: at, errorCode: null, errorMessage: null, models: entries.length, priced: entries.filter((e) => e.input !== null && e.output !== null).length };
   } catch (e) {
     const message = e instanceof PluginError ? e.message.replace(/^\[[^\]]+\] /, '') : 'The update failed.';
-    host.log.warn('price sync failed', { source, code: errorCode(e) });
+    // The LiteLLM URL is public, so its failure reason is safe to log. Other sources log the code only.
+    host.log.warn('price sync failed', { source, code: errorCode(e), ...(source === 'litellm' && e instanceof Error && e.cause instanceof Error ? { reason: e.cause.message.slice(0, 200) } : {}) });
     status = { lastAttempt: at, lastSuccess: previous?.lastSuccess ?? null, errorCode: errorCode(e), errorMessage: message, models: previous?.models ?? 0, priced: previous?.priced ?? 0 };
   }
   await setState(host.db, company, `sync:${source}`, status, at);

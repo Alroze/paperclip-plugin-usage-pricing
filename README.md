@@ -9,6 +9,11 @@ Paperclip shows $0 for two kinds of agent usage. This plugin prices both, shows 
 
 The two are always shown as separate numbers. Usage without a price is **Unpriced**, never $0.
 
+![The Usage pricing page, with API-equivalent and billed estimate shown separately](docs/screenshots/page.png)
+![The preview shown before anything is recorded](docs/screenshots/preview.png)
+
+Screenshots use made-up data. More: [setup](docs/screenshots/setup.png), [after recording](docs/screenshots/recorded.png), [agent tab](docs/screenshots/agent.png).
+
 ## Rules it follows
 
 1. Nothing is written until an owner or admin has seen a preview and pressed **Record**. Automatic recording is a separate switch, available after the first recording by hand.

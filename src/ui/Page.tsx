@@ -26,7 +26,7 @@ function ModelDetail({ row, onClose }: { row: ModelRow; onClose: () => void }) {
       {notes.length > 0 && <ul style={{ margin: 0, paddingLeft: 18 }}>{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
       {rates ? (
         <>
-          <div className="scroll"><table>
+          <div className="scroll" tabIndex={0}><table>
             <caption className="hint" style={{ textAlign: 'left' }}>One event of this group</caption>
             <thead><tr><th scope="col">Tokens</th><th scope="col" className="num">Count</th><th scope="col" className="num">USD per 1M</th></tr></thead>
             <tbody>
