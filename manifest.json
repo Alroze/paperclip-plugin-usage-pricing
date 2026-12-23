@@ -1,0 +1,60 @@
+{
+  "id": "mzaferyahsi.usage-pricing",
+  "apiVersion": 1,
+  "version": "0.1.0",
+  "displayName": "Usage pricing",
+  "description": "Prices unpriced gateway usage and shows what subscription usage would cost at API prices. Records into Paperclip only after you preview and confirm.",
+  "author": "mzaferyahsi",
+  "categories": ["automation", "ui"],
+  "capabilities": [
+    "companies.read",
+    "access.members.read",
+    "database.namespace.read",
+    "database.namespace.write",
+    "database.namespace.migrate",
+    "jobs.schedule",
+    "http.outbound",
+    "secrets.read-ref",
+    "activity.log.write",
+    "costs.read",
+    "agents.read",
+    "instance.settings.register",
+    "ui.page.register",
+    "ui.sidebar.register",
+    "ui.dashboardWidget.register",
+    "ui.detailTab.register"
+  ],
+  "entrypoints": { "worker": "./dist/worker.js", "ui": "./dist/ui" },
+  "database": {
+    "namespaceSlug": "usage_pricing",
+    "migrationsDir": "migrations",
+    "coreReadTables": ["cost_events", "heartbeat_runs", "agents", "companies"]
+  },
+  "jobs": [
+    { "jobKey": "sync-prices", "displayName": "Download list prices", "description": "Fetches list prices from LiteLLM and OmniRoute.", "schedule": "17 3 * * *" },
+    { "jobKey": "price-usage", "displayName": "Price usage", "description": "Prices settled usage and, only if automatic recording is on, records it.", "schedule": "*/15 * * * *" }
+  ],
+  "instanceConfigSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "omnirouteUrl": { "type": "string", "title": "OmniRoute address" },
+      "omnirouteKey": { "type": "string", "title": "OmniRoute API key (secret reference)", "format": "secret-ref" },
+      "omnirouteKeyOrigin": { "type": "string", "title": "Address the OmniRoute key was chosen for" },
+      "paperclipUrl": { "type": "string", "title": "Paperclip address as seen by the server" },
+      "paperclipKey": { "type": "string", "title": "Paperclip board API key (secret reference)", "format": "secret-ref" },
+      "paperclipKeyOrigin": { "type": "string", "title": "Address the Paperclip key was chosen for" },
+      "settleMinutes": { "type": "integer", "title": "Wait this long after a run before recording (minutes)", "minimum": 0, "maximum": 10080 }
+    }
+  },
+  "ui": {
+    "slots": [
+      { "type": "page", "id": "usage-pricing-page", "displayName": "Usage pricing", "exportName": "UsagePricingPage", "routePath": "usage-pricing" },
+      { "type": "sidebar", "id": "usage-pricing-sidebar", "displayName": "Usage pricing", "exportName": "UsagePricingSidebar" },
+      { "type": "dashboardWidget", "id": "usage-pricing-widget", "displayName": "Usage pricing", "exportName": "UsagePricingWidget" },
+      { "type": "companySettingsPage", "id": "usage-pricing-settings", "displayName": "Usage pricing", "exportName": "UsagePricingSettings", "routePath": "usage-pricing" },
+      { "type": "detailTab", "id": "usage-pricing-agent", "displayName": "Usage pricing", "exportName": "UsagePricingAgentTab", "entityTypes": ["agent"] },
+      { "type": "detailTab", "id": "usage-pricing-run", "displayName": "Usage pricing", "exportName": "UsagePricingRunTab", "entityTypes": ["run"] }
+    ]
+  }
+}
