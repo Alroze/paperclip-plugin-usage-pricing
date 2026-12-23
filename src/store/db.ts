@@ -1,4 +1,5 @@
 // All SQL. Every query filters on company_id; one statement per call (host rule).
+import type { Calc } from '../pricing/types.ts';
 import type { Db } from '../host.ts';
 import type { Override, PriceEntry, RouteRule, Snapshot, SourceId, UsageEvent, BlendTarget } from '../pricing/types.ts';
 
@@ -188,9 +189,10 @@ export type State = 'calculated' | 'unpriced' | 'writing' | 'recorded' | 'uncert
 export interface LedgerRow {
   eventId: string; state: State; kind: string | null; amountCents: string | null; revision: number; attempts: number;
   batchId: string | null; requestBody: Record<string, any> | null; lastError: string | null; occurredAt: string;
+  calc: Calc | null;
 }
-const LEDGER_SELECT = (ns: string) => `select cost_event_id, state, kind, amount_cents::text as amount_cents, revision, attempts, batch_id, request_body, last_error, occurred_at from ${ns}.priced_events`;
-const toLedger = (r: Row): LedgerRow => ({ eventId: r.cost_event_id, state: r.state, kind: r.kind, amountCents: r.amount_cents, revision: Number(r.revision), attempts: Number(r.attempts), batchId: r.batch_id, requestBody: r.request_body, lastError: r.last_error, occurredAt: iso(r.occurred_at) });
+const LEDGER_SELECT = (ns: string) => `select cost_event_id, state, kind, amount_cents::text as amount_cents, revision, attempts, batch_id, request_body, last_error, occurred_at, calc from ${ns}.priced_events`;
+const toLedger = (r: Row): LedgerRow => ({ eventId: r.cost_event_id, state: r.state, kind: r.kind, amountCents: r.amount_cents, revision: Number(r.revision), attempts: Number(r.attempts), batchId: r.batch_id, requestBody: r.request_body, lastError: r.last_error, occurredAt: iso(r.occurred_at), calc: r.calc ?? null });
 
 export async function ledgerRows(db: Db, company: string): Promise<Map<string, LedgerRow>> {
   const rows = await db.query<Row>(`${LEDGER_SELECT(db.namespace)} where company_id = $1`, [company]);

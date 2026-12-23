@@ -22,7 +22,8 @@
     "ui.page.register",
     "ui.sidebar.register",
     "ui.dashboardWidget.register",
-    "ui.detailTab.register"
+    "ui.detailTab.register",
+    "ui.action.register"
   ],
   "entrypoints": { "worker": "./dist/worker.js", "ui": "./dist/ui" },
   "database": {
@@ -54,7 +55,7 @@
       { "type": "dashboardWidget", "id": "usage-pricing-widget", "displayName": "Usage pricing", "exportName": "UsagePricingWidget" },
       { "type": "companySettingsPage", "id": "usage-pricing-settings", "displayName": "Usage pricing", "exportName": "UsagePricingSettings", "routePath": "usage-pricing" },
       { "type": "detailTab", "id": "usage-pricing-agent", "displayName": "Usage pricing", "exportName": "UsagePricingAgentTab", "entityTypes": ["agent"] },
-      { "type": "detailTab", "id": "usage-pricing-run", "displayName": "Usage pricing", "exportName": "UsagePricingRunTab", "entityTypes": ["run"] }
+      { "type": "toolbarButton", "id": "usage-pricing-run", "displayName": "Usage pricing", "exportName": "UsagePricingRunButton", "entityTypes": ["run"] }
     ]
   }
 }

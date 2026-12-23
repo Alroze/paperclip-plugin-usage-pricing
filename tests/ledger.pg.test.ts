@@ -269,6 +269,11 @@ describe('ledger', { skip }, () => {
     const view = await runView(host, COMPANY, run.runId);
     assert.deepEqual([view.running, view.lines[0]!.status, view.lines[0]!.amountCents], [false, 'not_recorded', '50.0000000']);
     assert.equal((await runView(host, OTHER, run.runId)).lines.length, 0);
+    const plan = await planRecord(host, COMPANY, {});
+    await startBatch(host, COMPANY, 'record', {}, plan.hash, 'user-1');
+    await drain(host, COMPANY);
+    const recorded = (await runView(host, COMPANY, run.runId)).lines[0]!;
+    assert.deepEqual([recorded.status, recorded.calc?.source], ['recorded', 'claude-code'], 'a recorded run keeps its source');
   });
 
   test('no token appears in logs, errors, activity, database or view data', async () => {

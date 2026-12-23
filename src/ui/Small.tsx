@@ -1,6 +1,6 @@
-// The smaller surfaces: sidebar link, dashboard widget, agent tab and run tab.
-import { useEffect } from 'react';
-import { usePluginData, useHostNavigation, type PluginDetailTabProps, type PluginSidebarProps, type PluginWidgetProps } from '@paperclipai/plugin-sdk/ui';
+// The smaller surfaces: sidebar link, dashboard widget, agent tab and run details.
+import { useEffect, useRef, useState } from 'react';
+import { usePluginData, useHostNavigation, type PluginDetailTabProps, type PluginSidebarProps, type PluginHostContext, type PluginWidgetProps } from '@paperclipai/plugin-sdk/ui';
 import type { AgentView, Overview, RunView } from '../views.ts';
 import { CONFIDENCE, KIND, REASON, SOURCE, STATUS, day, int, money, periodRange, rate } from './format.ts';
 import { ApiEquivalent, ErrorBox, Money, Root, Skeleton } from './kit.tsx';
@@ -64,35 +64,55 @@ export function UsagePricingAgentTab({ context }: PluginDetailTabProps) {
   );
 }
 
-export function UsagePricingRunTab({ context }: PluginDetailTabProps) {
-  const q = usePluginData<RunView>('run', { companyId: context.companyId, runId: context.entityId });
+/** The run view offers plugins only a toolbar button, so the run's price opens in a dialog. */
+export function UsagePricingRunButton({ context }: { context: PluginHostContext }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { if (open) ref.current?.showModal(); }, [open]);
+  return (
+    <Root>
+      <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>Usage pricing</button>
+      {open && (
+        <dialog ref={ref} aria-label="Usage pricing for this run" onClose={() => setOpen(false)}>
+          <div className="dialog-body">
+            <div className="row spread"><h3>Usage pricing for this run</h3><button type="button" className="btn" onClick={() => ref.current?.close()}>Close</button></div>
+            <RunDetails companyId={context.companyId} runId={context.entityId} />
+          </div>
+        </dialog>
+      )}
+    </Root>
+  );
+}
+
+function RunDetails({ companyId, runId }: { companyId: string | null; runId: string | null }) {
+  const q = usePluginData<RunView>('run', { companyId, runId });
   useEffect(() => {
     if (!q.data?.running) return;
     const t = setInterval(q.refresh, 10_000);
     return () => clearInterval(t);
   }, [q.data?.running]);
-  if (q.error) return <Root><ErrorBox error={q.error} retry={q.refresh} /></Root>;
-  if (!q.data) return <Root><Skeleton /></Root>;
-  if (q.data.running) return <Root><p role="status">Priced after the run finishes.</p></Root>;
-  if (!q.data.lines.length) return <Root><p className="muted">This run has no recorded usage.</p></Root>;
+  if (q.error) return <><ErrorBox error={q.error} retry={q.refresh} /></>;
+  if (!q.data) return <><Skeleton /></>;
+  if (q.data.running) return <><p role="status">Priced after the run finishes.</p></>;
+  if (!q.data.lines.length) return <><p className="muted">This run has no recorded usage.</p></>;
   return (
-    <Root>
+    <>
       {q.data.lines.map((l, i) => (
         <div className="card" key={i}>
           <div className="row spread"><h3>{l.model}</h3><span className="row">{l.kind && <span className={`chip ${l.kind}`}>{KIND[l.kind]}</span>}<span className="chip">{STATUS[l.status]}</span></span></div>
           <p><strong>{l.amountCents === null ? 'Unpriced' : <Money cents={l.amountCents} />}</strong>{l.reason && `: ${REASON[l.reason]}`}</p>
           <div className="scroll"><table>
-            <thead><tr><th scope="col">Tokens</th><th scope="col" className="num">Count</th><th scope="col" className="num">USD per 1M</th></tr></thead>
+            <thead><tr><th scope="col">Tokens</th><th scope="col" className="num">Count</th>{l.calc?.rates && <th scope="col" className="num">USD per 1M</th>}</tr></thead>
             <tbody>
-              <tr><th scope="row">Input</th><td className="num">{int(l.tokens.input)}</td><td className="num">{l.calc?.rates ? rate(l.calc.rates.input) : ''}</td></tr>
-              <tr><th scope="row">Cached input</th><td className="num">{int(l.tokens.cached)}</td><td className="num">{l.calc?.rates ? rate(l.calc.rates.cacheRead) : ''}</td></tr>
-              <tr><th scope="row">Output</th><td className="num">{int(l.tokens.output)}</td><td className="num">{l.calc?.rates ? rate(l.calc.rates.output) : ''}</td></tr>
+              <tr><th scope="row">Input</th><td className="num">{int(l.tokens.input)}</td>{l.calc?.rates && <td className="num">{rate(l.calc.rates.input)}</td>}</tr>
+              <tr><th scope="row">Cached input</th><td className="num">{int(l.tokens.cached)}</td>{l.calc?.rates && <td className="num">{rate(l.calc.rates.cacheRead)}</td>}</tr>
+              <tr><th scope="row">Output</th><td className="num">{int(l.tokens.output)}</td>{l.calc?.rates && <td className="num">{rate(l.calc.rates.output)}</td>}</tr>
             </tbody>
           </table></div>
-          {l.calc && <p className="hint">{SOURCE[l.calc.source]}, {CONFIDENCE[l.calc.confidence]}. {l.calc.notes.join(' ')}</p>}
+          {l.calc && <p className="hint">{[...new Set([SOURCE[l.calc.source], CONFIDENCE[l.calc.confidence]])].join(', ')}. {l.calc.notes.join(' ')}</p>}
           {l.recordedCents && <p className="hint">Recorded in Paperclip: <Money cents={l.recordedCents} />.</p>}
         </div>
       ))}
-    </Root>
+    </>
   );
 }

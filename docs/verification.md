@@ -24,4 +24,4 @@ All checks ran against a disposable `paperclipai test-drive` instance with its o
 
 - `priced_events` holds only rows the plugin wrote or tried to write. Prices are computed when they are read, so a rule change shows at once and there is no stale calculation to reconcile. A `failed` state was added for requests Paperclip refuses (400 and similar).
 - Scheduled jobs visit the companies found in the plugin's own `sync_state` table, so no `ConfiguredCompanies` pattern is needed.
-- The `agent` detail tab, dashboard widget and run tab use their own data handlers.
+- The run view of this Paperclip build shows plugin toolbar buttons but no run detail tabs, so the planned run tab is a "Usage pricing" button that opens a dialog. This adds the `ui.action.register` capability.

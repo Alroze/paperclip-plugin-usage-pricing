@@ -183,7 +183,7 @@ export async function runView(host: Host, company: string, runId: string): Promi
     running: state === 'queued' || state === 'running' || state === 'scheduled_retry',
     lines: items.map((i) => ({
       model: i.event.model, tokens: tokensOf(i.event), status: i.status, kind: i.kind, amountCents: i.amountCents,
-      reason: i.priced?.status === 'unpriced' ? i.priced.reason : null, calc: i.priced?.status === 'priced' ? i.priced.calc : null,
+      reason: i.priced?.status === 'unpriced' ? i.priced.reason : null, calc: i.priced?.status === 'priced' ? i.priced.calc : i.cls === 'ours' ? i.ledger?.calc ?? null : null,
       recordedCents: i.cls === 'ours' ? i.event.costCents : null,
     })),
   };
