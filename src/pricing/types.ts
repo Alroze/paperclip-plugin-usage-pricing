@@ -25,8 +25,11 @@ export interface RouteRule {
 }
 
 export type Kind = 'billed' | 'notional';
+/** `prefix` and `default` are assumptions; automatic recording waits until a person has seen them. */
+export type Basis = 'subscription' | 'rule' | 'gateway' | 'prefix' | 'default';
+export const isAssumed = (basis: Basis | undefined) => basis === 'prefix' || basis === 'default';
 export type Confidence = 'reported' | 'list' | 'combo' | 'manual' | 'upper';
-export type ReasonCode = 'model_not_found' | 'no_price_in_catalog' | 'combo_auto' | 'mixed_models' | 'cumulative_usage' | 'invalid_tokens' | 'route_not_configured';
+export type ReasonCode = 'model_not_found' | 'no_price_in_catalog' | 'combo_auto' | 'mixed_models' | 'cumulative_usage' | 'invalid_tokens' | 'route_not_configured' | 'not_priced_by_choice';
 
 /** One cost_events row joined with its run. */
 export interface UsageEvent {
@@ -49,6 +52,8 @@ export interface Calc {
   rates: Rates | null;
   tokens: { input: number; cached: number; cacheWrite: number | null; output: number };
   notes: string[];
+  /** How billed versus API-equivalent was decided. */
+  basis?: Basis;
 }
 export type Priced =
   | { status: 'priced'; calc: Calc }

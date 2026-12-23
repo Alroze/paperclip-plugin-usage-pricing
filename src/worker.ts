@@ -5,6 +5,7 @@ import { actions } from './actions.ts';
 import { parseConfig } from './config.ts';
 import type { Host } from './host.ts';
 import { PluginError, errorCode } from './errors.ts';
+import { listenersOf } from './net/self-address.ts';
 import { priceUsageJob, syncPricesJob } from './jobs.ts';
 import { inBackground, withScopeRetry } from './scope-retry.ts';
 import { agentView, overview, runView, setupView } from './views.ts';
@@ -26,6 +27,7 @@ export function hostFor(raw: PluginContext): Host {
       try { return parseConfig(await ctx.config.get(company)); } catch { return parseConfig({}); }
     },
     resolveSecret: (company, ref, configPath) => ctx.secrets.resolve(ref, { companyId: company, configPath }),
+    listeners: async () => listenersOf(process.ppid),
     httpFetch: (url, init) => ctx.http.fetch(url, init),
     members: (companyId) => ctx.access.members.list({ companyId }),
     activity: async (companyId, message, metadata) => {

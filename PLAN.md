@@ -102,8 +102,8 @@ Follow `paperclip-plugin-azure-devops`: `manifest.json` as source, esbuild scrip
 ### Networking
 
 - Public price source: `ctx.http.fetch`.
-- Paperclip and OmniRoute are often on private or loopback addresses, so use one module, `src/net/trusted-fetch.ts`, around Node `fetch`, limited to the two origins saved in config:
-  - compare the parsed origin exactly; accept `https:`, or `http:` only for a loopback literal
+- Paperclip and OmniRoute are often on private or loopback addresses, so use one module, `src/net/trusted-fetch.ts`, around Node `fetch`, limited to the gateway origin saved in config and the Paperclip server's own address (detected, or entered by an admin):
+  - compare the parsed origin exactly; accept `https:`, or `http:` only for a loopback literal, a private IP gateway, or a detected own address (see SECURITY.md)
   - reject credentials, path, query or fragment in the configured origin
   - `redirect: "error"`; timeout 15 s; response cap 20 MB
   - fixed list of paths and methods; send each token only to its own origin
@@ -141,8 +141,10 @@ Events without a run (internal decisions and similar) are out of scope and are c
 | Match | Treatment |
 |---|---|
 | `subscription_included` | **API-equivalent** |
-| `metered_api` with `biller='unknown'` | Per route rule: **Billed estimate** or **API-equivalent**. The operator chooses in setup; there is **no default**, because the plugin cannot tell whether the gateway pays per token or uses a flat subscription. |
+| `metered_api` with `biller='unknown'` | Per route rule: **Billed estimate** or **API-equivalent**. See the default below; the plugin cannot tell for certain whether the gateway pays per token or uses a flat subscription. |
 | Anything else unpriced | Unpriced until the operator adds a rule |
+
+Since 0.2.0 the gateway has a default: the operator's answer for the gateway if given; else API-equivalent for a model whose name shows a subscription account; else Billed estimate, marked as assumed and never added automatically until confirmed. A per-model rule wins over all of these.
 
 A route rule is keyed by `(provider, biller, model)`, so `combo-a` and `combo-b` are separate.
 
@@ -252,17 +254,9 @@ combo-a      Combo estimate (i)         ...                    $...   Billed est
 - Periods are UTC, like Paperclip's budgets; say so in a tooltip. Offer this month, last month, 7 days, 30 days, custom.
 - Display to 2 decimals; below $0.01 show "<$0.01". Exact value in the tooltip.
 
-### 7.2 First-run setup (`companySettingsPage`, route `usage-pricing`)
+### 7.2 Setup (`companySettingsPage`, route `usage-pricing`)
 
-A checklist; each step saves by itself and can be revisited. **Steps 1 and 2 are enough to see value without any credential.**
-
-1. **See subscription usage.** No input needed. Shows found usage: "500 subscription runs found. At API prices: $X."
-2. **Get list prices.** "Download Claude and OpenAI list prices from LiteLLM once a day." [Download now]
-3. **Connect OmniRoute** (only offered if gateway usage exists). Address, then choose an existing company secret or paste a key (creates a secret from the browser session). [Test connection] reports: "Connected. 42 models, 38 with a price. combo-a: priced as its first model, ..." 
-4. **How is each route billed?** One question per gateway model: "Does OmniRoute pay per token for combo-a?" *Yes, pay per token* / *No, it uses a subscription* / *Not sure (leave unpriced)*. Then the price choice from 4.5.
-5. **Record in Paperclip.** Address (suggest `http://127.0.0.1:<port>`; explain it is the server's own view of the address), then [Create a key for this company] or choose a secret. Explain: "This key can do what you can do in this company. Paperclip cannot limit it to costs only." Then **Preview**.
-
-"Create a key" calls `POST /api/board-api-keys` with `companyId`, a clear name and an expiry (default 1 year), stores the returned token as a secret, and never displays it. If storing fails, revoke the new key.
+Replaced in 0.2.0 by [UX-REDESIGN.md](UX-REDESIGN.md): a card per goal (subscription usage, gateway usage, adding costs to Paperclip) and an Advanced section. The Paperclip address is detected (worker reads its parent's listening sockets; otherwise checked candidates from the page), the access key is created by the page, and the gateway address and shared key come from the AI connection. In the interface, "Record" is called "Add".
 
 ### 7.3 Preview and record
 

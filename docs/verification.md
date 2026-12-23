@@ -20,24 +20,47 @@ All checks ran against a disposable `paperclipai test-drive` instance with its o
 | `ctx.db.execute` with `insert ... select from jsonb_to_recordset ... on conflict` | accepted |
 | `usage_json.costUsd` on a real Claude subscription run | **Not verified**: the disposable instance has no Claude subscription. The adapter source passes `total_cost_usd` through. If it is absent, the LiteLLM rate card is used and labelled "Upper estimate". |
 
-## End to end, in the disposable instance
+## 0.2.0: the rebuilt setup
 
-With a fake OmniRoute on loopback, the real LiteLLM list and seeded runs, driven through the UI in headless Chrome:
+Run on 2026-12-23 against the same Paperclip build, in a disposable instance with its own home, data directory, embedded database and ports: mainly `authenticated` mode, reached through a small sign-in proxy on a different port that redirects any request without its cookie, with the server on a non-default port. Users, companies, runs, AI connections and the gateway were made up; the gateway was a fake OmniRoute on loopback. The LiteLLM list was real.
 
-| Step | Result |
+### Gate
+
+| Check | Result |
 |---|---|
-| Setup: download prices, save the OmniRoute key, test, answer route questions, create a Paperclip key | Works |
-| Preview, then record 54 costs | Preview's "month after" $40.07 equals Paperclip's cost summary |
-| Automatic recording, run by triggering the `price-usage` job on a new run | Recorded; summary rose by exactly that cost |
-| Reverse | Summary back to $0 for the reversed costs |
-| `accounting/inspect` | No findings after record and after reverse |
-| axe-core (WCAG 2.0/2.1 A and AA) on the plugin's part of each view | One finding (unfocusable scroll area at 380px), fixed |
-| Keyboard | Escape closes dialogs; arrow keys move between tabs |
-| 380px width | No page-level horizontal scroll; wide tables and the chart scroll inside themselves |
+| Worker finds the server from its parent's sockets in `/proc` | Works; the address was found on a non-default port with nothing entered |
+| `context_snapshot` read through plugin SQL | Works |
+| A shared AI connection's key resolves for the plugin | Works: **Connect gateway** was one click, with no new secret |
+| The same in the official container image | **Not run** |
 
-Not covered: a screen reader, browsers other than Chrome, a non-admin user in an authenticated deployment (covered by tests only), and a real OmniRoute.
+### Upgrade from 0.1.0
 
-The LiteLLM download failed as "unreachable" three times in this environment and succeeded on the next attempts. The cause was not identified; the download now retries once.
+0.1.0 was installed, configured by hand (two keys, a loopback address, a rule, 30 costs added, automatic adding on) and upgraded in place. The plugin stayed `ready` with no approval hold, the config was unchanged, the settings page showed both cards as working, and a new run was added automatically.
+
+### Flows driven in headless Chrome
+
+| Flow | Result |
+|---|---|
+| First visit, company with no usage, then subscription usage only | Prices download without a click; amounts appear |
+| Gateway: one click with a shared connection; several connections; personal connection with pasted key; nothing found | Works |
+| Gateway: wrong key, nothing listening, `http` to a public host, address with a path | Explained; no secret or config left behind |
+| Create access key, preview, add 33 costs, turn on automatic adding | Works. The token was not in the page or browser storage, and the only later request carrying it was the one saving the secret |
+| Creating the key with the secret or the config write failing (simulated) | Key and secret removed; live key and secret counts unchanged |
+| Renew; revoked key shown and replaced; turn off; reverse first; disconnect and reconnect gateway | Works |
+| Non-instance admin; instance admin without an owner or admin role; viewer | Buttons disabled with the reason; a viewer is told Paperclip does not allow plugin data |
+| `local_trusted` mode | Create key, preview, add 24 costs and turn off work; no key or secret left |
+| axe-core (WCAG 2.0/2.1 A and AA) on the settings page, Advanced and the Usage pricing page, 1100px and 380px, light and dark | No violations |
+| Keyboard: Tab order of the settings page | All controls reached |
+
+The states "address not found" and "key about to expire" were rendered by altering the plugin's responses in the browser; the host did not produce them.
+
+Found and fixed during this run: the three second limit on the health check was too short for a loaded server (6 seconds per answer), which made the address look unreachable.
+
+Not covered: a real OmniRoute, macOS and Windows, a container deployment, a server bound only to a non-loopback address (unit tests only), a screen reader, and browsers other than Chrome.
+
+## 0.1.0: end to end
+
+The first version was driven the same way: 54 costs added with the preview's "month after" equal to Paperclip's cost summary, automatic recording and reversal checked, `accounting/inspect` clean. The LiteLLM download failed as "unreachable" three times in that environment and then succeeded; the cause was not identified and the download retries once.
 
 ## Where the build differs from the plan
 

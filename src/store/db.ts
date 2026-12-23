@@ -204,7 +204,7 @@ export async function pendingRows(db: Db, company: string, limit: number, exclud
   return rows.map(toLedger);
 }
 
-export interface Claim { eventId: string; runId: string | null; agentId: string | null; occurredAt: string; kind: string; amountCents: string; confidence: string | null; snapshotId: string | null; calc: unknown; body: unknown }
+export interface Claim { model: string; eventId: string; runId: string | null; agentId: string | null; occurredAt: string; kind: string; amountCents: string; confidence: string | null; snapshotId: string | null; calc: unknown; body: unknown }
 
 /**
  * Saves the exact request bodies before anything is sent. A row is taken only from a state that may be written, so a
@@ -269,6 +269,13 @@ export async function listBatches(db: Db, company: string, limit = 50): Promise<
 export async function usageModels(db: Db, company: string): Promise<string[]> {
   const rows = await db.query<Row>('select distinct e.model from public.cost_events e where e.company_id = $1', [company]);
   return rows.map((r) => r.model);
+}
+/** AI connections seen on gateway runs, the most recently used first. Only the connection id is read from the run. */
+export async function gatewayConnectionIds(db: Db, company: string): Promise<string[]> {
+  const rows = await db.query<Row>(`select r.context_snapshot -> 'aiConnection' ->> 'connectionId' as connection_id, max(e.occurred_at) as seen
+    from public.cost_events e join public.heartbeat_runs r on r.id = e.heartbeat_run_id and r.company_id = e.company_id
+    where e.company_id = $1 and e.billing_type = 'metered_api' and e.biller = 'unknown' group by 1 order by 2 desc limit 20`, [company]);
+  return rows.map((r) => r.connection_id as string | null).filter((id): id is string => !!id);
 }
 export async function runStatus(db: Db, company: string, runId: string): Promise<string | null> {
   const [r] = await db.query<Row>('select r.status from public.heartbeat_runs r where r.company_id = $1 and r.id = $2', [company, runId]);

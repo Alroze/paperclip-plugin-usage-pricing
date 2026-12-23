@@ -1,4 +1,4 @@
-import type { Kind, RouteRule, UsageEvent } from './types.ts';
+import type { Basis, Kind, RouteRule, UsageEvent } from './types.ts';
 import { compareCents } from './money.ts';
 
 export const PROVENANCE_PREFIX = 'usage-pricing/1:';
@@ -32,8 +32,19 @@ export function settleBlock(e: UsageEvent, now: number, settleMinutes: number): 
 /** Gateway usage is metered usage through a biller Paperclip does not know. It needs the operator's route rule. */
 export const isGatewayRoute = (e: { billingType: string; biller: string }) => e.billingType === 'metered_api' && e.biller === 'unknown';
 
-export function treatmentFor(e: UsageEvent, rule: RouteRule | undefined): Kind | 'ignore' | null {
-  if (rule?.treatment === 'ignore') return 'ignore';
-  if (e.billingType === 'subscription_included') return 'notional';
-  return rule ? rule.treatment as Kind : null;
+/** Model id prefixes of OmniRoute's subscription (OAuth) providers. Nothing is guessed for other prefixes. */
+export const SUBSCRIPTION_PREFIXES = ['cc/', 'claude/', 'cx/', 'codex/', 'gh/', 'github/', 'cu/', 'cursor/'] as const;
+
+export interface Treatmented { treatment: Kind | 'ignore' | 'unpriced_by_choice' | null; basis: Basis }
+/** First match wins: a rule for the model, the answer for the gateway, a subscription prefix, then what Paperclip stored. */
+export function treatmentFor(e: UsageEvent, rule: RouteRule | undefined, gateway: Kind | 'ignore' | null = null): Treatmented {
+  if (rule?.treatment === 'ignore') return { treatment: 'ignore', basis: 'rule' };
+  if (e.billingType === 'subscription_included') return { treatment: 'notional', basis: 'subscription' };
+  if (rule) return { treatment: rule.treatment, basis: 'rule' };
+  if (e.billingType !== 'metered_api') return { treatment: null, basis: 'default' };
+  if (isGatewayRoute(e)) {
+    if (gateway) return { treatment: gateway === 'ignore' ? 'unpriced_by_choice' : gateway, basis: 'gateway' };
+    if (SUBSCRIPTION_PREFIXES.some((p) => e.model.startsWith(p))) return { treatment: 'notional', basis: 'prefix' };
+  }
+  return { treatment: 'billed', basis: 'default' };
 }

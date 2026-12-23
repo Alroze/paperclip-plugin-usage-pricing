@@ -1,9 +1,8 @@
 // Anything that could stop work because of recorded cost: budget policies, monthly budgets and per-agent daily cost caps.
 import type { Host } from '../host.ts';
-import { trustedFetch } from '../net/trusted-fetch.ts';
 import { companyBudgetCents, loadAgents } from '../store/db.ts';
 import { errorCode, PluginError } from '../errors.ts';
-import { paperclipAuth } from './client.ts';
+import { paperclipAuth, paperclipRequest } from './client.ts';
 
 export const CAP_KEYS = ['maxDailyCostCents', 'dailyCostCentsLimit', 'dailySpendCentsLimit', 'dailyBudgetCents'] as const;
 
@@ -43,7 +42,7 @@ export async function checkBudgets(host: Host, company: string): Promise<BudgetS
     }
     const auth = await paperclipAuth(host, company);
     if (auth) {
-      const res = await trustedFetch('paperclip', auth.origin, 'GET', `/api/companies/${company}/budgets/overview`, auth.token);
+      const res = await paperclipRequest(host, company, auth, 'GET', `/api/companies/${company}/budgets/overview`);
       const policies = (res.json as { policies?: unknown } | null)?.policies;
       if (res.status !== 200 || !Array.isArray(policies)) throw new PluginError(res.status === 401 || res.status === 403 ? 'paperclip_key_rejected' : `http_${res.status}`, 'Could not read budgets.');
       for (const p of policies as Record<string, any>[]) {

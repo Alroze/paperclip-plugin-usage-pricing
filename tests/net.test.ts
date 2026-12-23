@@ -54,4 +54,5 @@ test('source scan: fetch is called only by the trusted module and the UI API mod
   const src = new URL('../src', import.meta.url).pathname;
   const callers = files(src).filter((f) => /(?<![.\w])fetch\(/.test(readFileSync(f, 'utf8').replace(/fetch\(\): Promise/g, ''))).map((f) => f.slice(src.length + 1)).sort();
   assert.deepEqual(callers, ['net/trusted-fetch.ts', 'ui/api.ts']);
+  assert.deepEqual(files(src).filter((f) => /\/ui\//.test(f) && /\bconsole\.|localStorage|sessionStorage/.test(readFileSync(f, 'utf8'))), []);
 });

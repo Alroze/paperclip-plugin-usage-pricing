@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate, blendRates } from '../src/pricing/calculate.ts';
 import { price, tokensOf, reportedCents, type PricingContext } from '../src/pricing/resolve.ts';
-import { classify, routeKey, settleBlock } from '../src/pricing/classify.ts';
+import { classify, routeKey, settleBlock, treatmentFor, SUBSCRIPTION_PREFIXES } from '../src/pricing/classify.ts';
 import { shiftToCents } from '../src/pricing/money.ts';
 import { parseLiteLlm } from '../src/sources/litellm.ts';
 import { parseOmniRoute } from '../src/sources/omniroute.ts';
@@ -114,7 +114,8 @@ test('legacy OpenAI rows subtract cached input; dated ids match the undated entr
 });
 
 test('every reason code', () => {
-  assert.equal(reason(price(gw(), ctx())), 'route_not_configured');
+  assert.equal(reason(price(gw({ billingType: 'credits' }), ctx())), 'route_not_configured');
+  assert.equal(reason(price(gw(), { ...ctx(), gatewayBilling: 'ignore' })), 'not_priced_by_choice');
   assert.equal(reason(price(gw({ model: 'nope' }), ctx([rule({ model: 'nope', priceKey: 'nope' })]))), 'model_not_found');
   assert.equal(reason(price(gw(), ctx([rule({ priceKey: 'nothing' })]))), 'no_price_in_catalog');
   assert.equal(reason(price(gw(), ctx([rule({ priceKey: 'auto/x' })]))), 'combo_auto');
@@ -148,4 +149,13 @@ test('classification never touches set prices; settling holds recording', () => 
   assert.equal(settleBlock(ev(), now, 180), 'settling');
   assert.equal(settleBlock(ev({ accountingPending: true }), now, 0), 'settling');
   assert.equal(settleBlock(ev({ usageJson: { accountingLateReceiptPending: true } }), now, 0), 'settling');
+});
+
+test('billed or API-equivalent: rule, then the gateway answer, then a subscription prefix, then pay per token', () => {
+  const of = (patch: Parameters<typeof gw>[0], r?: Parameters<typeof treatmentFor>[1], answer: Parameters<typeof treatmentFor>[2] = null) => treatmentFor(gw(patch), r, answer);
+  assert.deepEqual(of({ model: 'cc/x' }, rule({ treatment: 'billed' }), 'notional'), { treatment: 'billed', basis: 'rule' });
+  assert.deepEqual(of({ model: 'cc/x' }, undefined, 'billed'), { treatment: 'billed', basis: 'gateway' });
+  for (const prefix of SUBSCRIPTION_PREFIXES) assert.deepEqual(of({ model: `${prefix}x` }), { treatment: 'notional', basis: 'prefix' });
+  assert.deepEqual(of({ model: 'openrouter/cc/x' }), { treatment: 'billed', basis: 'default' });
+  assert.deepEqual(of({ billingType: 'subscription_included' }), { treatment: 'notional', basis: 'subscription' });
 });

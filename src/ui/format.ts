@@ -59,12 +59,13 @@ export const REASON: Record<string, string> = {
   cumulative_usage: 'Token counts may cover earlier runs',
   invalid_tokens: 'Token counts do not add up',
   route_not_configured: 'How this route is billed is not set',
+  not_priced_by_choice: 'You chose not to price gateway usage',
 };
 export const CONFIDENCE: Record<string, string> = { reported: 'Reported by Claude Code', list: 'List price', combo: 'Combo estimate', manual: 'Manual', upper: 'Upper estimate' };
 export const SOURCE: Record<string, string> = { 'claude-code': 'Reported by Claude Code', litellm: 'LiteLLM', omniroute: 'OmniRoute', manual: 'Manual', none: 'No price' };
 export const KIND: Record<string, string> = { notional: 'API-equivalent', billed: 'Billed estimate' };
 export const STATUS: Record<string, string> = {
-  recorded: 'Recorded', not_recorded: 'Not recorded', partly: 'Partly recorded', attention: 'Needs attention', writing: 'Recording', uncertain: 'Waiting for confirmation',
+  recorded: 'Added', not_recorded: 'Not added', partly: 'Partly added', attention: 'Needs attention', writing: 'Adding', uncertain: 'Waiting for confirmation',
   reversing: 'Reversing', reversed: 'Reversed', superseded: 'Changed elsewhere', failed: 'Refused', unpriced: 'Unpriced', ignored: 'Ignored', external: 'Priced by Paperclip', overage: 'Billed overage', not_covered: 'Not covered',
 };
 export const API_EQUIVALENT_TIP = 'What this subscription usage would have cost at API prices. You were not charged this.';
@@ -72,6 +73,11 @@ export const API_EQUIVALENT_TIP = 'What this subscription usage would have cost 
 /** The bridge only forwards a message; the worker puts "[code]" in front of it. Never shows a stack. */
 export function errorText(e: unknown): { code: string; message: string } {
   const raw = e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+  // Written for people by the settings page itself, or Paperclip's own answer to a request.
+  const name = (e as { name?: unknown } | null)?.name;
+  if (name === 'SetupError' || name === 'ApiError') return { code: '', message: raw };
+  // Paperclip does not let a company viewer call plugins at all.
+  if (/viewer access is read-only/i.test(raw)) return { code: '', message: 'Your role in this company is viewer. Paperclip does not let viewers open plugin data. Ask a company admin for more access.' };
   const m = /\[([a-z_0-9]+)\]\s*([^\n]*)/.exec(raw);
   return m ? { code: m[1]!, message: m[2]! } : { code: (e as { code?: string })?.code ?? 'unexpected', message: 'Something went wrong.' };
 }

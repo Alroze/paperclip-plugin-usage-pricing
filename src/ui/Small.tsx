@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePluginData, useHostNavigation, type PluginDetailTabProps, type PluginSidebarProps, type PluginHostContext, type PluginWidgetProps } from '@paperclipai/plugin-sdk/ui';
 import type { AgentView, Overview, RunView } from '../views.ts';
-import { CONFIDENCE, KIND, REASON, SOURCE, STATUS, day, int, money, periodRange, rate } from './format.ts';
+import { CONFIDENCE, KIND, REASON, SOURCE, STATUS, count, day, int, money, periodRange, rate } from './format.ts';
 import { ApiEquivalent, ErrorBox, Money, Root, Skeleton } from './kit.tsx';
 
 export function UsagePricingSidebar(_: PluginSidebarProps) {
@@ -21,12 +21,12 @@ export function UsagePricingWidget({ context }: PluginWidgetProps) {
   if (q.error) return <Root><ErrorBox error={q.error} retry={q.refresh} /></Root>;
   if (!q.data) return <Root><Skeleton rows={3} /></Root>;
   const { totals: t, status: s } = q.data;
-  const line = s.paperclip.rejected ? 'Automatic recording is off: the Paperclip key was not accepted.'
-    : !s.budgets.ok ? 'Could not check budgets. Recording is on hold.'
-    : s.budgets.any && !s.budgetAcknowledged ? 'A budget or daily cap counts recorded costs.'
+  const line = s.paperclip.rejected ? 'Automatic adding is off: the Paperclip key was not accepted.'
+    : !s.budgets.ok ? 'Could not check budgets. Adding costs is on hold.'
+    : s.budgets.any && !s.budgetAcknowledged ? 'A budget or daily cap counts added costs.'
     : !s.hasPrices ? 'No list prices yet.'
-    : t.unpricedEvents ? `${int(t.unpricedEvents)} events have no price.`
-    : t.unrecorded ? `${int(t.unrecorded)} events not recorded.` : 'Up to date.';
+    : t.unpricedEvents ? `${count(t.unpricedEvents, 'event')} ${t.unpricedEvents === 1 ? 'has' : 'have'} no price.`
+    : t.unrecorded ? `${count(t.unrecorded, 'event')} not added to Paperclip.` : 'Up to date.';
   const synced = Object.values(s.sources).map((x) => x.lastSuccess).filter(Boolean).sort().at(-1);
   return (
     <Root>
@@ -50,13 +50,13 @@ export function UsagePricingAgentTab({ context }: PluginDetailTabProps) {
   return (
     <Root>
       {capCents !== null && <div className="banner warn" role="status">This agent has a daily cost cap ({money(`${capCents}`)}). API-equivalent costs count toward it and can stop its scheduled runs.</div>}
-      <p>This month (UTC): <Money cents={t.notionalCents} /> <ApiEquivalent />, <Money cents={t.billedCents} /> billed estimate, {int(t.unpricedEvents)} unpriced events.</p>
+      <p>This month (UTC): <Money cents={t.notionalCents} /> <ApiEquivalent />, <Money cents={t.billedCents} /> billed estimate, {count(t.unpricedEvents, 'unpriced event')}.</p>
       {byModel.length === 0 && unpriced.length === 0 ? <p className="muted">No agent usage in this period.</p> : (
         <div className="scroll" tabIndex={0}><table>
           <thead><tr><th scope="col">Model</th><th scope="col">Kind</th><th scope="col">Source</th><th scope="col" className="num">Cost</th><th scope="col">Ledger</th></tr></thead>
           <tbody>
             {byModel.map((r) => <tr key={r.key}><th scope="row">{r.model}</th><td>{KIND[r.kind]}</td><td>{CONFIDENCE[r.confidence]}</td><td className="num"><Money cents={r.amountCents} /></td><td>{STATUS[r.ledger]}</td></tr>)}
-            {unpriced.map((u) => <tr key={u.key}><th scope="row">{u.model}</th><td>Unpriced</td><td>{REASON[u.reason]}</td><td className="num">Unpriced</td><td>{int(u.events)} events</td></tr>)}
+            {unpriced.map((u) => <tr key={u.key}><th scope="row">{u.model}</th><td>Unpriced</td><td>{REASON[u.reason]}</td><td className="num">Unpriced</td><td>{count(u.events, 'event')}</td></tr>)}
           </tbody>
         </table></div>
       )}
@@ -110,7 +110,7 @@ function RunDetails({ companyId, runId }: { companyId: string | null; runId: str
             </tbody>
           </table></div>
           {l.calc && <p className="hint">{[...new Set([SOURCE[l.calc.source], CONFIDENCE[l.calc.confidence]])].join(', ')}. {l.calc.notes.join(' ')}</p>}
-          {l.recordedCents && <p className="hint">Recorded in Paperclip: <Money cents={l.recordedCents} />.</p>}
+          {l.recordedCents && <p className="hint">Added to Paperclip: <Money cents={l.recordedCents} />.</p>}
         </div>
       ))}
     </>

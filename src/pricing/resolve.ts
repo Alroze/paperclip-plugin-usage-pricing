@@ -1,6 +1,6 @@
 // Turns one usage event into a price, in the order: manual override, Claude Code's own cost, the route's price source, else Unpriced.
 import { calculate, type CacheWriteFamily, type Tokens } from './calculate.ts';
-import { routeKey, treatmentFor } from './classify.ts';
+import { isGatewayRoute, routeKey, treatmentFor } from './classify.ts';
 import { compareCents, usdToUnitsSafe } from './usd.ts';
 import { unitsToCents } from './money.ts';
 import type { Calc, Kind, Override, PriceEntry, Priced, Rates, RouteRule, Snapshot, SourceId, UsageEvent } from './types.ts';
@@ -10,6 +10,8 @@ export interface PricingContext {
   overrides: Override[];
   /** Complete snapshots per source, oldest first. */
   snapshots: Record<SourceId, Snapshot[]>;
+  /** The owner's answer for the whole gateway. */
+  gatewayBilling?: Kind | 'ignore' | null;
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
@@ -78,16 +80,48 @@ function mixedModels(e: UsageEvent): boolean {
 }
 const cumulative = (e: UsageEvent) => { const u = obj(e.usageJson); return !u.usageSource && u.sessionReused === true && e.provider === 'openai'; };
 
+export interface CatalogHit { source: SourceId; snapshot: Snapshot; early: boolean; entry: PriceEntry; key: string }
+const complete = (entry: PriceEntry | null) => !!entry && entry.input !== null && entry.output !== null;
+
+/**
+ * The catalog entry for one event. A gateway model is read from OmniRoute when connected; without a price there, the
+ * public list is tried by the exact model id.
+ */
+export function catalogFor(e: UsageEvent, ctx: PricingContext, rule: RouteRule | undefined): CatalogHit | null {
+  const gateway = isGatewayRoute(e);
+  const source: SourceId = rule?.priceSource ?? (gateway && ctx.snapshots.omniroute.length ? 'omniroute' : 'litellm');
+  const key = rule?.priceKey || e.model;
+  const at = (id: SourceId, find: (s: Snapshot) => PriceEntry | null): CatalogHit | null => {
+    const found = snapshotAt(ctx.snapshots[id], e.occurredAt);
+    const entry = found && find(found.snapshot);
+    return found && entry ? { source: id, ...found, entry, key } : null;
+  };
+  // A gateway id is only matched exactly in the public list: another id there is another model.
+  const exact = (s: Snapshot) => s.entries.get(key) ?? null;
+  const first = at(source, gateway && source === 'litellm' ? exact : (s) => lookupEntry(s, key));
+  if (!gateway || source === 'litellm' || (first && complete(first.entry))) return first;
+  // The public list keeps only Claude and OpenAI plus models already in use, so a model seen for the first time is
+  // in newer lists only. The oldest list that has it is then used.
+  let fallback = at('litellm', exact);
+  if (!fallback) {
+    const later = ctx.snapshots.litellm.find((s) => exact(s));
+    if (later) fallback = { source: 'litellm', snapshot: later, early: true, entry: exact(later)!, key };
+  }
+  return fallback && complete(fallback.entry) ? fallback : first;
+}
+
 export function price(e: UsageEvent, ctx: PricingContext): Priced {
   const rule = ctx.rules.get(routeKey(e));
-  const kind = treatmentFor(e, rule);
-  if (kind === 'ignore') return { status: 'ignored' };
+  const { treatment, basis } = treatmentFor(e, rule, ctx.gatewayBilling ?? null);
+  if (treatment === 'ignore') return { status: 'ignored' };
   const tokens = tokensOf(e);
+  const kind = treatment === 'unpriced_by_choice' ? null : treatment;
   const unpriced = (reason: Extract<Priced, { status: 'unpriced' }>['reason']): Priced => ({ status: 'unpriced', kind, reason });
+  if (treatment === 'unpriced_by_choice') return unpriced('not_priced_by_choice');
   if (kind === null) return unpriced('route_not_configured');
   if (tokens.cacheWrite !== null && tokens.cacheWrite > tokens.input) return unpriced('invalid_tokens');
 
-  const done = (calc: Omit<Calc, 'kind' | 'tokens'>): Priced => ({ status: 'priced', calc: { ...calc, kind: kind as Kind, tokens } });
+  const done = (calc: Omit<Calc, 'kind' | 'tokens' | 'basis'>): Priced => ({ status: 'priced', calc: { ...calc, kind, tokens, basis } });
   const fromRates = (rates: Rates, fam: CacheWriteFamily, meta: Pick<Calc, 'source' | 'sourceDate' | 'snapshotId' | 'confidence'> & { notes: string[] }): Priced => {
     const r = calculate(tokens, rates, fam);
     if (!r.ok) return unpriced(r.reason);
@@ -108,12 +142,10 @@ export function price(e: UsageEvent, ctx: PricingContext): Priced {
   if (rule?.priceMode === 'override') return unpriced('model_not_found');
   if (mixedModels(e)) return unpriced('mixed_models');
   if (cumulative(e)) return unpriced('cumulative_usage');
-  const source: SourceId = rule?.priceSource ?? 'litellm';
-  const key = rule?.priceKey || e.model;
-  const found = snapshotAt(ctx.snapshots[source], e.occurredAt);
-  if (!found) return unpriced('model_not_found');
-  const entry = lookupEntry(found.snapshot, key);
-  if (!entry) return unpriced('model_not_found');
+  const hit = catalogFor(e, ctx, rule);
+  if (!hit) return unpriced('model_not_found');
+  const { entry, key, source } = hit;
+  const found = hit;
   if (entry.input === null || entry.output === null) return unpriced(entry.flags.auto ? 'combo_auto' : 'no_price_in_catalog');
   const free = compareCents(entry.input, '0') === 0 && compareCents(entry.output, '0') === 0;
   if (free && !rule?.confirmedFree) return unpriced('no_price_in_catalog');

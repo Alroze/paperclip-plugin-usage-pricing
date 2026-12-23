@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { usePluginAction, usePluginData, useHostNavigation, type PluginPageProps } from '@paperclipai/plugin-sdk/ui';
 import type { ModelRow, Overview, PriceRow, UnpricedRow } from '../views.ts';
 import { DailyChart } from './Chart.tsx';
+import { useFees } from './hooks.ts';
 import { CONFIDENCE, KIND, PERIODS, REASON, SOURCE, STATUS, addMoney, count, dateTime, day, int, isZero, money, periodRange, rate, type PeriodId } from './format.ts';
 import { PreviewDialog, Progress, type PreviewRequest } from './Preview.tsx';
 import { PriceEditor } from './PriceEditor.tsx';
@@ -75,7 +76,10 @@ function PageBody({ companyId }: { companyId: string }) {
   const [data, setData] = useState<Overview | null>(null);
   // Old data stays visible while a new period or a refresh loads.
   useEffect(() => { if (query.data) setData(query.data); }, [query.data]);
-  const [tab, setTab] = useState<TabId>('models');
+  const [tab, setTab] = useState<TabId>(() => (window.location.hash === '#unpriced' ? 'unpriced' : 'models'));
+  const { fees: feeLines } = useFees(companyId, data?.fees);
+  const begin = usePluginAction('setup.begin');
+  useEffect(() => { if (canManage) void begin({ companyId }).then((r) => { if ((r as { prices?: unknown }).prices) query.refresh(); }).catch(() => {}); }, [canManage, companyId]);
   const [detail, setDetail] = useState<ModelRow | null>(null);
   const [pricing, setPricing] = useState<{ provider: string; biller: string; model: string; rates: PriceRow['rates'] } | null>(null);
   const [preview, setPreview] = useState<PreviewRequest | null>(null);
@@ -86,13 +90,13 @@ function PageBody({ companyId }: { companyId: string }) {
   const { busy, error, run } = useRun();
   const refresh = () => query.refresh();
   const act = (fn: () => Promise<unknown>) => void run(async () => { await fn(); refresh(); });
-  const settings = () => nav.linkProps('/company/settings/usage-pricing');
+  const settings = (card: 'gateway' | 'recording') => nav.linkProps(`/company/settings/usage-pricing#${card}`);
 
   const t = data?.totals;
   const s = data?.status;
   const running = data?.batches.find((b) => b.status === 'running' || b.status === 'stopping');
   const nothing = data && t!.events === 0;
-  const fees = data ? addMoney(...data.fees.map((f) => f.monthlyCents)) : '0';
+  const fees = data ? addMoney(...feeLines.map((f) => f.monthlyCents)) : '0';
   const stale = s ? Object.entries(s.sources).filter(([, v]) => v.stale) : [];
   const month = periodRange('month', custom);
 
@@ -107,7 +111,7 @@ function PageBody({ companyId }: { companyId: string }) {
             <label className="row">To <input type="date" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></label>
           </>}
           <Btn onClick={refresh} disabled={query.loading}>{query.loading ? 'Loading' : 'Refresh'}</Btn>
-          {canManage && data && data.totals.unrecorded > 0 && <Btn primary onClick={() => setPreview({ mode: 'record' })}>Preview recording</Btn>}
+          {canManage && data && data.totals.unrecorded > 0 && <Btn primary onClick={() => setPreview({ mode: 'record' })}>Preview costs to add</Btn>}
         </div>
       </div>
       <p className="hint">Periods are UTC. <ApiEquivalent /> is what subscription usage would have cost at API prices; you were not charged this.</p>
@@ -120,43 +124,44 @@ function PageBody({ companyId }: { companyId: string }) {
         <>
           {running && <div className="card"><Progress companyId={companyId} batchId={running.id} canStop={canManage} onDone={refresh} />
             {canManage && <div><Btn onClick={() => act(() => resume({ companyId }))}>Resume if it looks stuck</Btn></div>}</div>}
-          {s.paperclip.rejected && <Banner tone="error">Automatic recording is off because Paperclip did not accept the key.{canManage && <div><a {...settings()}>Replace key</a></div>}</Banner>}
-          {(s.paperclip.problem === 'address_changed' || s.omniroute.problem === 'address_changed') && <Banner tone="warn">An address changed, so its saved key is not used. {canManage && <a {...settings()}>Choose the key again</a>}</Banner>}
-          {!s.budgets.ok && <Banner tone="error">Could not check budgets ({s.budgets.errorCode}). Recording is on hold until the check works.<div><Btn onClick={refresh}>Try again</Btn></div></Banner>}
+          {s.paperclip.rejected && <Banner tone="error">Automatic adding is off because Paperclip did not accept the key.{canManage && <div><a {...settings('recording')}>Replace key</a></div>}</Banner>}
+          {s.paperclip.problem === 'address_changed' && <Banner tone="warn">The Paperclip address changed, so its saved key is not used. {canManage && <a {...settings('recording')}>Fix it in setup</a>}</Banner>}
+          {s.omniroute.problem === 'address_changed' && <Banner tone="warn">The gateway address changed, so its saved key is not used. {canManage && <a {...settings('gateway')}>Connect again</a>}</Banner>}
+          {!s.budgets.ok && <Banner tone="error">Could not check budgets ({s.budgets.errorCode}). Adding costs is on hold until the check works.<div className="row"><Btn onClick={refresh}>Try again</Btn>{canManage && <a {...settings('recording')}>Check the setup</a>}</div></Banner>}
           {s.budgets.any && !s.budgetAcknowledged && (
             <Banner tone="warn">
-              {s.budgets.budgets.length > 0 && <><strong>A budget is set, and it counts API-equivalent costs.</strong><span>{isZero(s.recordedThisMonthNotionalCents) ? 'API-equivalent costs you record are not charged, but Paperclip counts them toward this budget. They can pause agents.' : <><Money cents={s.recordedThisMonthNotionalCents} /> recorded this month was not charged, but Paperclip counts it toward this budget. It can pause agents.</>}</span></>}
+              {s.budgets.budgets.length > 0 && <><strong>A budget is set, and it counts API-equivalent costs.</strong><span>{isZero(s.recordedThisMonthNotionalCents) ? 'API-equivalent costs you add are not charged, but Paperclip counts them toward this budget. They can pause agents.' : <><Money cents={s.recordedThisMonthNotionalCents} /> added this month was not charged, but Paperclip counts it toward this budget. It can pause agents.</>}</span></>}
               {s.budgets.caps.map((c) => <span key={c.agentId}><strong>{c.name} has a daily cost cap.</strong> API-equivalent costs count toward it and can stop its scheduled runs.</span>)}
               {canManage && <div className="row">
-                {!s.settings.notionalPaused && <Btn onClick={() => act(() => update({ companyId, notionalPaused: true }))}>Pause API-equivalent recording</Btn>}
+                {!s.settings.notionalPaused && <Btn onClick={() => act(() => update({ companyId, notionalPaused: true }))}>Stop adding API-equivalent costs</Btn>}
                 {!isZero(s.recordedThisMonthNotionalCents) && <Btn onClick={() => setPreview({ mode: 'reverse', from: month.from, to: month.to, kinds: ['notional'] })}>Reverse this month's</Btn>}
-                <Btn onClick={() => act(() => update({ companyId, budgetAck: s.budgets.signature }))}>Keep recording</Btn>
+                <Btn onClick={() => act(() => update({ companyId, budgetAck: s.budgets.signature }))}>Keep adding</Btn>
               </div>}
             </Banner>
           )}
-          {s.settings.notionalPaused && <Banner tone="info">API-equivalent recording is paused.{canManage && <div><Btn onClick={() => act(() => update({ companyId, notionalPaused: false }))}>Resume API-equivalent recording</Btn></div>}</Banner>}
+          {s.settings.notionalPaused && <Banner tone="info">API-equivalent costs are not being added.{canManage && <div><Btn onClick={() => act(() => update({ companyId, notionalPaused: false }))}>Add them again</Btn></div>}</Banner>}
           {!s.hasPrices && <Banner tone="info">No list prices yet. Only costs reported by Claude Code and manual rates are priced.{canManage && <div><Btn primary disabled={busy} onClick={() => act(() => download({ companyId }))}>{busy ? 'Downloading' : 'Download prices'}</Btn></div>}</Banner>}
           {stale.map(([source, v]) => (
             <Banner key={source} tone="warn">
-              {source === 'omniroute' && v.errorCode === 'omniroute_key_rejected' ? <span>OmniRoute did not accept the key.{canManage && <> <a {...settings()}>Choose another key</a></>}</span>
-                : source === 'omniroute' && (v.errorCode === 'unreachable' || v.errorCode === 'timeout') ? <span>Could not reach OmniRoute at {s.omniroute.url}. {v.lastSuccess ? `Using prices from ${day(v.lastSuccess)}.` : 'No prices have been fetched yet.'}</span>
+              {source === 'omniroute' && v.errorCode === 'omniroute_key_rejected' ? <span>OmniRoute did not accept the key.{canManage && <> <a {...settings('gateway')}>Replace key</a></>}</span>
+                : source === 'omniroute' && (v.errorCode === 'unreachable' || v.errorCode === 'timeout') ? <span>Could not reach OmniRoute at {s.omniroute.url}. {canManage && <a {...settings('gateway')}>Check the gateway</a>}{' '} {v.lastSuccess ? `Using prices from ${day(v.lastSuccess)}.` : 'No prices have been fetched yet.'}</span>
                 : <span>{v.lastSuccess ? `${SOURCE[source]} prices are from ${day(v.lastSuccess)}.` : `No ${SOURCE[source]} prices yet.`}{v.errorMessage ? ` The last update failed: ${v.errorMessage}` : ''}</span>}
               {canManage && <div><Btn disabled={busy} onClick={() => act(() => download({ companyId }))}>Try again</Btn></div>}
             </Banner>
           ))}
-          {!canManage && <p className="hint">Read only. An owner or admin of this company can record, reverse and change settings.</p>}
+          {!canManage && <p className="hint">Read only. An owner or admin of this company can add, reverse and change settings.</p>}
 
           {nothing ? <div className="card"><p>No agent usage in this period.</p><div><Btn onClick={() => setPeriod(period === 'month' ? 'last-month' : 'month')}>Change period</Btn></div></div> : (
             <>
               <div className="tiles">
-                <div className="tile notional"><span><ApiEquivalent /></span><span className="big"><Money cents={t!.notionalCents} /></span><span className="hint">not charged; <Money cents={t!.recordedNotionalCents} /> recorded</span></div>
-                <div className="tile billed"><span>Billed estimate</span><span className="big"><Money cents={t!.billedCents} /></span><span className="hint">gateway usage; <Money cents={t!.recordedBilledCents} /> recorded</span></div>
+                <div className="tile notional"><span><ApiEquivalent /></span><span className="big"><Money cents={t!.notionalCents} /></span><span className="hint">not charged; <Money cents={t!.recordedNotionalCents} /> added</span></div>
+                <div className="tile billed"><span>Billed estimate</span><span className="big"><Money cents={t!.billedCents} /></span><span className="hint">gateway usage; <Money cents={t!.recordedBilledCents} /> added</span></div>
                 <div className="tile unpriced"><span>Unpriced</span><span className="big">{count(t!.unpricedEvents, 'event')}</span><span className="hint">{int(t!.unpricedTokens)} tokens {t!.unpricedEvents > 0 && <button type="button" className="link" onClick={() => setTab('unpriced')}>Fix</button>}</span></div>
               </div>
               {(!isZero(t!.externalCents) || !isZero(t!.overageCents)) && <p className="hint">Not changed by this plugin: <Money cents={t!.externalCents} /> priced by Paperclip{!isZero(t!.overageCents) && <>, <Money cents={t!.overageCents} /> billed subscription overage</>}.</p>}
               {!isZero(fees) && period !== '7d' && <p>Subscription value: <strong><Money cents={t!.notionalCents} /></strong> at API prices against <strong><Money cents={fees} /></strong> a month in fees. <span className="hint">A comparison, not money saved.</span></p>}
               {t!.unpricedEvents > 0 && <Banner tone="warn">{count(t!.unpricedEvents, 'event')} {t!.unpricedEvents === 1 ? 'has' : 'have'} no price, so the total is incomplete.<div><Btn onClick={() => setTab('unpriced')}>Fix</Btn></div></Banner>}
-              {t!.unrecorded > 0 && <Banner tone="info">These costs are only shown here. Paperclip's own totals do not include them ({count(t!.unrecorded, 'event')}{t!.settling ? `, ${int(t!.settling)} still settling` : ''}).{canManage && <div><Btn onClick={() => setPreview({ mode: 'record' })}>Preview recording</Btn></div>}</Banner>}
+              {t!.unrecorded > 0 && <Banner tone="info">These costs are only shown here. Paperclip's own totals do not include them ({count(t!.unrecorded, 'event')}{t!.settling ? `, ${int(t!.settling)} still settling` : ''}).{canManage && <div><Btn onClick={() => setPreview({ mode: 'record' })}>Preview costs to add</Btn></div>}</Banner>}
               <DailyChart data={data.daily} />
             </>
           )}
@@ -191,18 +196,19 @@ function PageBody({ companyId }: { companyId: string }) {
                 <thead><tr><th scope="col">Route</th><th scope="col">Reason</th><th scope="col" className="num">Events</th><th scope="col" className="num">Tokens</th><th scope="col">Action</th></tr></thead>
                 <tbody>{data.unpriced.map((u: UnpricedRow) => (
                   <tr key={u.key}><th scope="row">{routeOf(u)}</th><td>{REASON[u.reason]}</td><td className="num">{int(u.events)}</td><td className="num">{int(u.tokens)}</td>
-                    <td>{!canManage ? 'Ask an admin' : u.reason === 'route_not_configured' ? <a {...settings()}>Choose how this is billed</a>
+                    <td>{!canManage ? 'Ask an admin' : u.reason === 'route_not_configured' ? <a {...settings('gateway')}>Choose how this is billed</a>
+                      : u.reason === 'not_priced_by_choice' ? <a {...settings('gateway')}>Change the choice</a>
                       : u.reason === 'invalid_tokens' || u.reason === 'cumulative_usage' ? <span className="muted">Not covered</span>
                       : <Btn onClick={() => setPricing({ ...u, rates: null })}>Set price</Btn>}</td></tr>
                 ))}</tbody>
               </table>
             ))}
             {tab === 'unpriced' && t!.notCovered > 0 && <p className="hint">{int(t!.notCovered)} zero-cost events without a run or tokens are not covered.</p>}
-            {tab === 'activity' && (data.batches.length === 0 ? <p className="muted">Nothing has been recorded yet.</p> : (
+            {tab === 'activity' && (data.batches.length === 0 ? <p className="muted">Nothing has been added yet.</p> : (
               <table>
                 <thead><tr><th scope="col">When</th><th scope="col">What</th><th scope="col">Who</th><th scope="col" className="num">Events</th><th scope="col" className="num">API-equivalent</th><th scope="col" className="num">Billed estimate</th><th scope="col">State</th><th scope="col"><span className="sr">Actions</span></th></tr></thead>
                 <tbody>{data.batches.map((b) => (
-                  <tr key={b.id}><td>{dateTime(b.createdAt)}</td><td>{b.kind === 'record' ? 'Record' : 'Reverse'}{b.trigger === 'auto' ? ' (automatic)' : ''}</td><td className="mono">{b.requestedBy}</td>
+                  <tr key={b.id}><td>{dateTime(b.createdAt)}</td><td>{b.kind === 'record' ? 'Add' : 'Reverse'}{b.trigger === 'auto' ? ' (automatic)' : ''}</td><td className="mono">{b.requestedBy}</td>
                     <td className="num">{int(b.done)} of {int(b.eventCount)}</td><td className="num"><Money cents={b.notionalCents} /></td><td className="num"><Money cents={b.billedCents} /></td>
                     <td>{b.status}{b.attention ? `, ${int(b.attention)} need attention` : ''}</td>
                     <td>{canManage && b.kind === 'record' && b.live > 0 && <Btn onClick={() => setPreview({ mode: 'reverse', batchId: b.id })}>Reverse</Btn>}</td></tr>

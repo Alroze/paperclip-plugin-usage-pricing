@@ -10,7 +10,7 @@ import { fetchLiteLlm } from './sources/litellm.ts';
 import { fetchOmniRoute } from './sources/omniroute.ts';
 import { getState, insertSnapshot, loadRules, setState, snapshotHeaders, usageModels } from './store/db.ts';
 
-export interface SyncStatus { lastAttempt: string; lastSuccess: string | null; errorCode: string | null; errorMessage: string | null; models: number; priced: number }
+export interface SyncStatus { lastAttempt: string; lastSuccess: string | null; /** When the current run of failures began. */ failingSince?: string | null; errorCode: string | null; errorMessage: string | null; models: number; priced: number }
 export const syncStatus = (host: Host, company: string, source: SourceId) => getState<SyncStatus>(host.db, company, `sync:${source}`);
 
 export async function saveSnapshot(host: Host, company: string, source: SourceId, entries: PriceEntry[]): Promise<boolean> {
@@ -30,7 +30,7 @@ export async function omnirouteKey(host: Host, company: string): Promise<{ origi
   if (problem) throw new PluginError(problem, problem === 'address_changed' ? 'The OmniRoute address changed. Choose the key again.' : 'The OmniRoute address is not valid.');
   let key: string;
   try { key = await host.resolveSecret(company, c.omnirouteKey!, 'omnirouteKey'); } catch { throw new PluginError('secret_unavailable', 'The OmniRoute key could not be read.'); }
-  return { origin: parseOrigin(c.omnirouteUrl), key };
+  return { origin: parseOrigin(c.omnirouteUrl, { target: 'omniroute' }), key };
 }
 
 async function syncSource(host: Host, company: string, source: SourceId, fetchEntries: () => Promise<PriceEntry[]>): Promise<SyncStatus> {
@@ -45,7 +45,7 @@ async function syncSource(host: Host, company: string, source: SourceId, fetchEn
     const message = e instanceof PluginError ? e.message.replace(/^\[[^\]]+\] /, '') : 'The update failed.';
     // The LiteLLM URL is public, so its failure reason is safe to log. Other sources log the code only.
     host.log.warn('price sync failed', { source, code: errorCode(e), ...(source === 'litellm' && e instanceof Error && e.cause instanceof Error ? { reason: e.cause.message.slice(0, 200) } : {}) });
-    status = { lastAttempt: at, lastSuccess: previous?.lastSuccess ?? null, errorCode: errorCode(e), errorMessage: message, models: previous?.models ?? 0, priced: previous?.priced ?? 0 };
+    status = { lastAttempt: at, lastSuccess: previous?.lastSuccess ?? null, failingSince: previous?.errorCode ? previous.failingSince ?? previous.lastAttempt : at, errorCode: errorCode(e), errorMessage: message, models: previous?.models ?? 0, priced: previous?.priced ?? 0 };
   }
   await setState(host.db, company, `sync:${source}`, status, at);
   return status;

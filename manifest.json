@@ -1,9 +1,9 @@
 {
   "id": "mzaferyahsi.usage-pricing",
   "apiVersion": 1,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "displayName": "Usage pricing",
-  "description": "Prices unpriced gateway usage and shows what subscription usage would cost at API prices. Records into Paperclip only after you preview and confirm.",
+  "description": "Prices unpriced gateway usage and shows what subscription usage would cost at API prices. Adds costs to Paperclip only after you preview and confirm.",
   "author": "mzaferyahsi",
   "categories": ["automation", "ui"],
   "capabilities": [
@@ -36,17 +36,18 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "omnirouteUrl": { "type": "string", "title": "OmniRoute address" },
-      "omnirouteKey": { "type": "string", "title": "OmniRoute API key (secret reference)", "format": "secret-ref" },
-      "omnirouteKeyOrigin": { "type": "string", "title": "Address the OmniRoute key was chosen for" },
-      "paperclipUrl": { "type": "string", "title": "Paperclip address as seen by the server" },
-      "paperclipKey": { "type": "string", "title": "Paperclip board API key (secret reference)", "format": "secret-ref" },
-      "paperclipKeyOrigin": { "type": "string", "title": "Address the Paperclip key was chosen for" },
-      "settleMinutes": { "type": "integer", "title": "Wait this long after a run before recording (minutes)", "minimum": 0, "maximum": 10080 }
+      "omnirouteUrl": { "type": "string", "title": "OmniRoute address", "description": "Set by the Usage pricing page in company settings. No need to fill this in by hand." },
+      "omnirouteKey": { "type": "string", "title": "OmniRoute API key (secret reference)", "description": "Set by the company settings page when you connect the gateway.", "format": "secret-ref" },
+      "omnirouteKeyOrigin": { "type": "string", "title": "Address the OmniRoute key was chosen for", "description": "Keeps the key from being sent to another address. Set automatically." },
+      "paperclipUrl": { "type": "string", "title": "Paperclip address as seen by the server", "description": "Leave empty. The plugin finds the server itself." },
+      "paperclipKey": { "type": "string", "title": "Paperclip board API key (secret reference)", "description": "Set by the company settings page when it creates the access key.", "format": "secret-ref" },
+      "paperclipKeyOrigin": { "type": "string", "title": "Address the Paperclip key was chosen for", "description": "Set automatically." },
+      "settleMinutes": { "type": "integer", "title": "Wait this long after a run before recording (minutes)", "description": "60 by default.", "minimum": 0, "maximum": 10080 }
     }
   },
   "ui": {
     "slots": [
+      { "type": "settingsPage", "id": "usage-pricing-instance", "displayName": "Usage pricing", "exportName": "UsagePricingInstanceSettings" },
       { "type": "page", "id": "usage-pricing-page", "displayName": "Usage pricing", "exportName": "UsagePricingPage", "routePath": "usage-pricing" },
       { "type": "sidebar", "id": "usage-pricing-sidebar", "displayName": "Usage pricing", "exportName": "UsagePricingSidebar" },
       { "type": "dashboardWidget", "id": "usage-pricing-widget", "displayName": "Usage pricing", "exportName": "UsagePricingWidget" },

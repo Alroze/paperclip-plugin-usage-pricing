@@ -1,6 +1,6 @@
 // Record and reverse both go: preview, confirm, progress, result. The preview hash is sent back so nothing unseen is written.
 import { useEffect, useState } from 'react';
-import { usePluginAction, usePluginData } from '@paperclipai/plugin-sdk/ui';
+import { usePluginAction, usePluginData, useHostNavigation } from '@paperclipai/plugin-sdk/ui';
 import type { Preview as PreviewData } from '../ledger/recorder.ts';
 import type { Batch } from '../store/db.ts';
 import { count, day, errorText, int, money, periodRange, type PeriodId } from './format.ts';
@@ -26,11 +26,11 @@ export function Progress({ companyId, batchId, canStop, onDone }: { companyId: s
   return (
     <div style={{ display: 'grid', gap: 8 }}>
       <p aria-live="polite">
-        {batch.status === 'running' && `${reversing ? 'Reversing' : 'Recording'} ${int(processed)} of ${int(batch.eventCount)}`}
+        {batch.status === 'running' && `${reversing ? 'Reversing' : 'Adding'} ${int(processed)} of ${int(batch.eventCount)}`}
         {batch.status === 'stopping' && 'Stopping'}
-        {batch.status === 'done' && `${reversing ? 'Reversed' : 'Recorded'} ${int(batch.done)} costs.${batch.attention ? ` ${int(batch.attention)} need attention.` : ''}`}
-        {batch.status === 'stopped' && `Stopped. ${int(batch.done)} of ${int(batch.eventCount)} were ${reversing ? 'reversed' : 'recorded'} and are kept.`}
-        {batch.status === 'blocked' && 'Stopped: Paperclip did not accept the key. Automatic recording is off.'}
+        {batch.status === 'done' && `${reversing ? 'Reversed' : 'Added'} ${count(batch.done, 'cost')}.${batch.attention ? ` ${int(batch.attention)} need attention.` : ''}`}
+        {batch.status === 'stopped' && `Stopped. ${int(batch.done)} of ${int(batch.eventCount)} were ${reversing ? 'reversed' : 'added'} and are kept.`}
+        {batch.status === 'blocked' && 'Stopped: Paperclip did not accept the key. Automatic adding is off.'}
       </p>
       <progress value={processed} max={batch.eventCount} aria-label={`${processed} of ${batch.eventCount}`} />
       {error ? <ErrorBox error={error} /> : null}
@@ -53,6 +53,7 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
   const [finished, setFinished] = useState(false);
   const [auto, setAuto] = useState(autoRecord);
   const [note, setNote] = useState('');
+  const nav = useHostNavigation();
   const { busy, error, run } = useRun();
 
   const filters = () => ({
@@ -76,7 +77,7 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
   });
 
   const n = data?.count ?? 0;
-  const title = reversing ? 'Reverse recorded costs' : 'Record costs in Paperclip';
+  const title = reversing ? 'Reverse added costs' : 'Add costs to Paperclip';
   const budgetCount = data ? data.budgets.budgets.length : 0, capCount = data ? data.budgets.caps.length : 0;
   return (
     <Modal title={title} onClose={onClose}>
@@ -85,7 +86,7 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
           <Progress companyId={companyId} batchId={batchId} canStop onDone={() => { setFinished(true); onChanged(); }} />
           {finished && !reversing && (
             <label className="opt"><input type="checkbox" checked={auto} onChange={(e) => { const v = e.target.checked; void run(async () => { await update({ companyId, autoRecord: v }); setAuto(v); onChanged(); }); }} />
-              <span>Record new usage automatically<br /><span className="hint">Checks every 15 minutes. You can turn this off at any time.</span></span></label>
+              <span>Add new costs automatically<br /><span className="hint">Checks every 15 minutes and waits until a run has settled. You can turn it off or reverse costs at any time.</span></span></label>
           )}
           {error ? <ErrorBox error={error} /> : null}
           <div className="row"><Btn primary onClick={onClose}>{finished ? 'Done' : 'Close (keeps running)'}</Btn></div>
@@ -95,7 +96,7 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
           <div className="row">
             {!request.batchId && <label className="row">Range
               <select value={range} onChange={(e) => setRange(e.target.value as PeriodId | 'all')}>
-                <option value="all">{reversing ? 'All recorded' : 'All unrecorded'}</option><option value="month">This month</option><option value="last-month">Last month</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
+                <option value="all">{reversing ? 'All added' : 'All not yet added'}</option><option value="month">This month</option><option value="last-month">Last month</option><option value="7d">Last 7 days</option><option value="30d">Last 30 days</option>
                 {request.from && <option value="custom">From {day(request.from)}</option>}
               </select></label>}
             <span className="row" role="group" aria-label="Include">
@@ -111,24 +112,29 @@ export function PreviewDialog({ companyId, request, autoRecord, onClose, onChang
               {reversing && <p>Set {count(n, 'cost')} back to $0.00?</p>}
               <table>
                 <tbody>
-                  <tr><th scope="row">{reversing ? 'Will be reversed' : 'Will be recorded'}</th><td className="num">{count(n, 'event')}</td><td className="num"><Money cents={data.notionalCents} /> API-equivalent<br /><Money cents={data.billedCents} /> billed estimate</td></tr>
+                  <tr><th scope="row">{reversing ? 'Will be reversed' : 'Will be added'}</th><td className="num">{count(n, 'event')}</td><td className="num"><Money cents={data.notionalCents} /> API-equivalent<br /><Money cents={data.billedCents} /> billed estimate</td></tr>
                   {!reversing && <tr><th scope="row">Will stay unpriced</th><td className="num">{count(data.unpriced, 'event')}</td><td>{data.unpriced > 0 && onSeeUnpriced && <button type="button" className="link" onClick={onSeeUnpriced}>See why</button>}</td></tr>}
                   <tr><th scope="row">Skipped</th><td className="num">{count(data.settling + data.changed + data.paused, 'event')}</td><td className="hint">{[data.settling && `${int(data.settling)} still settling`, data.changed && `${int(data.changed)} changed by someone else`, data.paused && `${int(data.paused)} paused (API-equivalent)`].filter(Boolean).join(', ')}</td></tr>
                 </tbody>
               </table>
               <p>Paperclip spend for this month goes from <strong><Money cents={data.monthBeforeCents} /></strong> to <strong><Money cents={data.monthAfterCents} /></strong>. API-equivalent costs are not billed to you.</p>
-              {!reversing && (!data.budgets.ok ? <Banner tone="error">Could not check budgets ({data.budgets.errorCode}). Recording is on hold until the check works.</Banner>
-                : data.budgets.any ? <Banner tone="warn"><span>Budgets: {budgetCount || 'none'}. Agent daily cost caps: {capCount || 'none'}. <strong>Recorded costs, including API-equivalent ones, count toward them and can pause agents.</strong></span>
+              {!reversing && data.billing && (
+                <p><strong>Gateway usage counted as: {data.billing.billedModels > 0 && data.billing.notionalModels > 0 ? `pay per token for ${count(data.billing.billedModels, 'model')}, subscription for ${count(data.billing.notionalModels, 'model')}` : data.billing.notionalModels > 0 ? `subscription${data.billing.fromName ? ' (from the model name)' : ''}` : `pay per token${data.billing.assumed ? ' (assumed)' : ''}`}.</strong>{' '}
+                  {data.billing.billedModels > 0 && 'Pay per token is shown as Billed estimate. '}{data.billing.notionalModels > 0 && 'Subscription is shown as API-equivalent. '}
+                  <a {...nav.linkProps('/company/settings/usage-pricing#gateway')} onClick={(e) => { const card = document.getElementById('gateway'); if (card) { e.preventDefault(); onClose(); setTimeout(() => card.focus(), 0); } else nav.linkProps('/company/settings/usage-pricing#gateway').onClick?.(e); }}>Change</a></p>
+              )}
+              {!reversing && (!data.budgets.ok ? <Banner tone="error">Could not check budgets ({data.budgets.errorCode}). Adding costs is on hold until the check works.</Banner>
+                : data.budgets.any ? <Banner tone="warn"><span>Budgets: {budgetCount || 'none'}. Agent daily cost caps: {capCount || 'none'}. <strong>Added costs, including API-equivalent ones, count toward them and can pause agents.</strong></span>
                   <ul>{data.budgets.budgets.map((b) => <li key={b.name}>{b.name}</li>)}{data.budgets.caps.map((c) => <li key={c.agentId}>{c.name}: daily cost cap</li>)}</ul></Banner>
                 : <p>Budgets: none. Agent daily cost caps: none. Nothing will be paused.</p>)}
-              <p className="hint">This adds {count(n, 'entry')} to the activity log. {reversing ? 'Reversed events are not recorded again automatically.' : 'You can reverse it later.'}</p>
-              {reversing && data.billedCents !== '0.0000000' && <p className="hint">Paperclip will show gateway events as $0.00 estimated, not as unpriced. This plugin will still list them as unpriced or not recorded.</p>}
+              <p className="hint">This adds {count(n, 'entry')} to the activity log. {reversing ? 'Reversed events are not added again automatically.' : 'You can reverse it later.'}</p>
+              {reversing && data.billedCents !== '0.0000000' && <p className="hint">Paperclip will show gateway events as $0.00 estimated, not as unpriced. This plugin will still list them as unpriced or not added.</p>}
             </>
           )}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <Btn onClick={onClose}>Cancel</Btn>
             <Btn primary disabled={busy || !n || (!reversing && data?.budgets.ok === false)} onClick={() => void confirm()}>
-              {reversing ? `Reverse ${count(n, 'cost')}` : `Record ${count(n, 'cost')}`}
+              {reversing ? `Reverse ${count(n, 'cost')}` : `Add ${count(n, 'cost')}`}
             </Btn>
           </div>
           {!reversing && data && <p className="sr" aria-live="polite">{int(n)} events: {money(data.notionalCents)} API-equivalent, {money(data.billedCents)} billed estimate.</p>}

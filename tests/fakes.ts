@@ -31,7 +31,7 @@ export const migration = readFileSync(new URL('../migrations/001_init.sql', impo
 const CORE_DDL = [
   'create table public.companies (id uuid primary key, budget_monthly_cents integer not null default 0)',
   "create table public.agents (id uuid primary key, company_id uuid not null, name text not null, status text not null default 'idle', budget_monthly_cents integer not null default 0, runtime_config jsonb not null default '{}')",
-  "create table public.heartbeat_runs (id uuid primary key, company_id uuid not null, agent_id uuid not null, status text not null default 'succeeded', usage_json jsonb, cost_accounted_at timestamptz, cost_accounting_pending boolean not null default false)",
+  "create table public.heartbeat_runs (id uuid primary key, company_id uuid not null, agent_id uuid not null, status text not null default 'succeeded', usage_json jsonb, cost_accounted_at timestamptz, cost_accounting_pending boolean not null default false, context_snapshot jsonb)",
   `create table public.cost_events (id uuid primary key, company_id uuid not null, agent_id uuid, heartbeat_run_id uuid, idempotency_key text, receipt_hash text, pricing_provenance jsonb, provider text not null, biller text not null, billing_type text not null, cost_status text not null, model text not null, input_tokens integer not null default 0, cached_input_tokens integer not null default 0, output_tokens integer not null default 0, cost_cents numeric(24,7) not null default 0, occurred_at timestamptz not null)`,
 ];
 
@@ -54,13 +54,13 @@ export async function reset(pg: TestPg): Promise<void> {
 
 export interface Seed {
   company?: string; provider?: string; biller?: string; billingType?: string; costStatus?: string; model?: string;
-  input?: number; cached?: number; output?: number; cost?: string; at?: string; usage?: Record<string, unknown>; key?: 'final' | number; accounted?: boolean; receipt?: boolean; runId?: string;
+  input?: number; cached?: number; output?: number; cost?: string; at?: string; usage?: Record<string, unknown>; key?: 'final' | number; accounted?: boolean; receipt?: boolean; runId?: string; connectionId?: string;
 }
 /** One run with one cost event. Defaults to a settled Claude subscription run. */
 export async function seed(pg: TestPg, s: Seed = {}): Promise<{ eventId: string; runId: string }> {
   const company = s.company ?? COMPANY, runId = s.runId ?? randomUUID(), eventId = randomUUID(), at = s.at ?? '2026-03-19T10:00:00Z';
-  if (!s.runId) await pg.query('insert into public.heartbeat_runs (id, company_id, agent_id, usage_json, cost_accounted_at) values ($1, $2, $3, $4, $5)',
-    [runId, company, AGENT, JSON.stringify(s.usage ?? {}), s.accounted === false ? null : at]);
+  if (!s.runId) await pg.query('insert into public.heartbeat_runs (id, company_id, agent_id, usage_json, cost_accounted_at, context_snapshot) values ($1, $2, $3, $4, $5, $6)',
+    [runId, company, AGENT, JSON.stringify(s.usage ?? {}), s.accounted === false ? null : at, s.connectionId ? JSON.stringify({ aiConnection: { connectionId: s.connectionId } }) : null]);
   const key = typeof s.key === 'number' ? `heartbeat:${runId}:model:${s.key}` : `heartbeat:${runId}:final`;
   await pg.query(`insert into public.cost_events (id, company_id, agent_id, heartbeat_run_id, idempotency_key, receipt_hash, provider, biller, billing_type, cost_status, model, input_tokens, cached_input_tokens, output_tokens, cost_cents, occurred_at)
     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
@@ -81,14 +81,15 @@ export interface Fake {
   script: ('ok' | '401' | '429' | '500' | 'timeout_after_commit' | 'foreign' | '400' | 'drop')[];
   adjustments: Map<string, { hash: string; id: string; eventId: string }>;
   requests: { method: string; url: string; auth: string | undefined; body: string }[];
-  policies: unknown[]; budgetStatus: number;
+  policies: unknown[]; budgetStatus: number; health: Record<string, unknown>;
 }
 
 export async function fakePaperclip(pg: TestPg): Promise<Fake> {
-  const fake = { script: [] as Fake['script'], adjustments: new Map(), requests: [] as Fake['requests'], policies: [] as unknown[], budgetStatus: 200 } as Fake;
+  const fake = { script: [] as Fake['script'], adjustments: new Map(), requests: [] as Fake['requests'], policies: [] as unknown[], budgetStatus: 200, health: { status: 'ok', deploymentMode: 'local_trusted', bootId: 'boot-test', commit: 'abc123' } } as unknown as Fake;
   const server = createServer(async (req, res) => {
     const text = await body(req);
     fake.requests.push({ method: req.method!, url: req.url!, auth: req.headers.authorization, body: text });
+    if (req.url === '/api/health') return send(res, 200, fake.health);
     if (req.headers.authorization !== `Bearer ${TOKEN.paperclip}`) return send(res, 401, { error: 'unauthorized' });
     if (req.url!.endsWith('/budgets/overview')) return send(res, fake.budgetStatus, { policies: fake.policies });
     const m = /^\/api\/companies\/([^/]+)\/accounting\/events\/([^/]+)\/adjustments$/.exec(req.url!);
@@ -150,6 +151,8 @@ export async function fakeOmniRoute(): Promise<FakeOmni> {
 export interface TestHost extends Host {
   raw: Record<string, unknown>; secrets: Record<string, string>; logs: string[]; activities: string[]; memberList: Member[]; clock: { t: number };
   settled(): Promise<void>; sleeps: number[];
+  /** What the worker would read from the server's own sockets. */
+  sockets: { origin: string; own: boolean }[];
 }
 
 export function testHost(pg: TestPg, raw: Record<string, unknown> = {}, litellm: unknown = null): TestHost {
@@ -160,7 +163,7 @@ export function testHost(pg: TestPg, raw: Record<string, unknown> = {}, litellm:
     if (used.size !== params.length || [...used].some((i) => i < 1 || i > params.length)) throw new Error(`parameter mismatch in: ${sql}`);
   };
   const h: TestHost = {
-    raw, logs, activities, clock, sleeps,
+    raw, logs, activities, clock, sleeps, sockets: [],
     secrets: { [SECRET.paperclip]: TOKEN.paperclip, [SECRET.omniroute]: TOKEN.omniroute },
     memberList: [
       { principalType: 'user', principalId: 'owner-user', status: 'active', membershipRole: 'owner' },
@@ -172,6 +175,7 @@ export function testHost(pg: TestPg, raw: Record<string, unknown> = {}, litellm:
       query: async (sql, params) => { guard?.validatePluginRuntimeQuery(sql, NS, CORE); check(sql, params); return JSON.parse(JSON.stringify(await pg.query(sql, params))); },
       execute: async (sql, params) => { guard?.validatePluginRuntimeExecute(sql, NS); check(sql, params); return pg.execute(sql, params); },
     },
+    listeners: async () => h.sockets,
     now: () => clock.t,
     uuid: () => randomUUID(),
     sleep: async (ms) => { sleeps.push(ms); },

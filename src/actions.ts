@@ -1,15 +1,18 @@
 // Every mutating action: the acting user must be an active owner or admin of the company from host context.
 import type { Host } from './host.ts';
-import { PluginError } from './errors.ts';
+import { PluginError, errorCode } from './errors.ts';
+import { forgetAddress, paperclipAddress, paperclipProblem, paperclipToken, probeHealth, type Address } from './ledger/client.ts';
+import { isLoopbackUrl } from './net/address.ts';
+import { parseOrigin, trustedFetch } from './net/trusted-fetch.ts';
 import { drain, planRecord, planReverse, startBatch, stopBatch, TICK_DEADLINE_MS, type Filters, type Plan, type Preview } from './ledger/recorder.ts';
 import { blendRates } from './pricing/calculate.ts';
 import { routeKey } from './pricing/classify.ts';
 import { centsToUnits, shiftToCents } from './pricing/money.ts';
 import type { BlendTarget, Kind, Override, Rates, RouteRule } from './pricing/types.ts';
 import { loadSettings, patchSettings, type Settings } from './settings.ts';
-import { omnirouteKey, saveSnapshot, syncPrices } from './sync.ts';
+import { omnirouteKey, saveSnapshot, syncPrices, syncStatus } from './sync.ts';
 import { fetchOmniRoute } from './sources/omniroute.ts';
-import { deleteOverrides, deleteRule, insertOverride, listBatches, loadFees, saveFee, saveRule, setState } from './store/db.ts';
+import { clearState, deleteOverrides, deleteRule, insertOverride, listBatches, loadFees, saveFee, saveRule, setState } from './store/db.ts';
 
 export interface Actor { type: string; userId: string | null; companyId: string | null }
 
@@ -38,6 +41,39 @@ function usdRate(value: unknown, label: string): string | null {
   const cents = shiftToCents(value, 2);
   if (cents === null || centsToUnits(cents) > 10n ** 16n) throw bad(`${label} is not a valid price.`);
   return cents;
+}
+
+export interface KeyInfo { keyId: string; name: string; expiresAt: string | null; createdBy: string; createdByName: string | null }
+export interface ConnectResult { status: 'ok' | 'no_address' | 'rejected' | 'not_configured' | 'error'; address: string | null; code?: string }
+
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length < 300) : []);
+
+async function connectPaperclip(host: Host, company: string, p: P): Promise<ConnectResult> {
+  const config = await host.config(company);
+  if (!config.paperclipKey) return { status: 'not_configured', address: null };
+  forgetAddress(host);
+  let address: Address | null;
+  const typed = optional(p, 'url');
+  if (typed) {
+    // An address a person typed is checked without the token first.
+    const origin = parseOrigin(typed, { target: 'paperclip' });
+    address = await probeHealth(origin) ? { origin, own: false, how: 'override' } : null;
+  } else {
+    if (paperclipProblem(config)) return { status: 'error', address: null, code: paperclipProblem(config)! };
+    // The page offers only this machine's ports and its own https origin.
+    const candidates = strings(p.candidates).flatMap((c) => { try { return c.startsWith('https:') || isLoopbackUrl(c) ? [parseOrigin(c)] : []; } catch { return []; } });
+    address = await paperclipAddress(host, company, config, { candidates, bootId: optional(p, 'bootId') ?? null, commit: optional(p, 'commit') ?? null });
+  }
+  if (!address) return { status: 'no_address', address: null };
+  try {
+    const res = await trustedFetch('paperclip', address.origin, 'GET', `/api/companies/${company}/budgets/overview`, await paperclipToken(host, company, config), undefined, { own: address.own });
+    if (res.status === 401 || res.status === 403) return { status: 'rejected', address: address.origin };
+    if (res.status !== 200) return { status: 'error', address: address.origin, code: `http_${res.status}` };
+  } catch (e) {
+    return { status: 'error', address: address.origin, code: errorCode(e) };
+  }
+  await clearState(host.db, company, 'paperclipRejected');
+  return { status: 'ok', address: address.origin };
 }
 
 export function filtersFrom(p: P): Filters {
@@ -92,7 +128,6 @@ export function actions(host: Host): Record<string, (params: P, actor: Actor) =>
     }),
 
     'prices.download': admin(async (company) => {
-      await patchSettings(host, company, { litellmEnabled: true });
       return syncPrices(host, company);
     }),
 
@@ -148,5 +183,35 @@ export function actions(host: Host): Record<string, (params: P, actor: Actor) =>
     'batch.stop': admin(async (company, p) => { await stopBatch(host, company, uuid(p, 'batchId') ?? (() => { throw bad('batchId is required.'); })()); resume(company); return {}; }),
     'batch.resume': admin(async (company) => { resume(company); return {}; }),
     'settings.get': admin(async (company) => loadSettings(host, company)),
+
+    // Run when an owner or admin opens a page: the first price list arrives without a click.
+    'setup.begin': admin(async (company) => {
+      const last = await syncStatus(host, company, 'litellm');
+      const due = !last || (!last.lastSuccess && host.now() - Date.parse(last.lastAttempt) > 60_000);
+      if (due && (await loadSettings(host, company)).litellmEnabled) return { prices: await syncPrices(host, company) };
+      return { prices: null };
+    }),
+
+    // Finds the server, tests the saved key against it and remembers the non-secret facts about the key.
+    'paperclip.connect': admin(async (company, p, user) => {
+      const keyId = uuid(p, 'keyId');
+      if (keyId) {
+        const info: KeyInfo = { keyId, name: optional(p, 'keyName') ?? 'Usage Pricing plugin', expiresAt: date(p, 'expiresAt') ?? null, createdBy: user, createdByName: optional(p, 'createdByName') ?? null };
+        await setState(host.db, company, 'paperclipKey', info, new Date(host.now()).toISOString());
+      }
+      return connectPaperclip(host, company, p);
+    }),
+    'paperclip.disconnect': admin(async (company) => {
+      await patchSettings(host, company, { autoRecord: false });
+      for (const key of ['paperclipKey', 'paperclipRejected', 'paperclipAddress']) await clearState(host.db, company, key);
+      return {};
+    }),
+
+    'gateway.billing': admin(async (company, p) => {
+      if (p.billing !== 'billed' && p.billing !== 'notional' && p.billing !== 'ignore') throw bad('Choose how the gateway is billed.');
+      return patchSettings(host, company, { gatewayBilling: p.billing, gatewayBillingConfirmed: true });
+    }),
+    // Forgets the last connection result. The page removes the address and key from the plugin settings.
+    'gateway.disconnect': admin(async (company) => { await clearState(host.db, company, 'sync:omniroute'); return {}; }),
   };
 }

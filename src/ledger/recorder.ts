@@ -3,16 +3,15 @@ import { createHash } from 'node:crypto';
 import type { Host } from '../host.ts';
 import { PluginError, errorCode } from '../errors.ts';
 import { evaluate, type Item } from '../evaluate.ts';
-import { trustedFetch } from '../net/trusted-fetch.ts';
 import { centsToUnits, sumCents, addCents } from '../pricing/money.ts';
-import type { Kind } from '../pricing/types.ts';
+import { isAssumed, type Calc, type Kind } from '../pricing/types.ts';
 import { loadSettings, patchSettings } from '../settings.ts';
 import {
   claimRows, clearState, getState, insertBatch, ledgerRows, listBatches, loadEvents, loadRecordedEvents, markAttempt, monthSpendCents, pendingRows,
   releaseLease, revertUnsent, setBatchStatus, setRowState, setState, takeLease, type Claim, type LedgerRow,
 } from '../store/db.ts';
 import { checkBudgets, type BudgetStatus } from './budget-check.ts';
-import { paperclipAuth } from './client.ts';
+import { paperclipAuth, paperclipRequest, type PaperclipAuth } from './client.ts';
 
 export const PACE_MS = 250;
 export const TICK_MAX = 200;
@@ -25,6 +24,10 @@ export interface Preview {
   hash: string; count: number; notionalCents: string; billedCents: string;
   unpriced: number; settling: number; changed: number; paused: number; failed: number;
   monthBeforeCents: string; monthAfterCents: string; budgets: BudgetStatus;
+  /** Gateway and other metered costs: how many models count as each, and whether any of that is only assumed. */
+  billing: { billedModels: number; notionalModels: number; assumed: boolean; fromName: boolean } | null;
+  /** Left out of automatic recording until someone has seen how they are counted. */
+  held: number;
 }
 export interface Plan extends Preview { claims: Claim[] }
 
@@ -34,6 +37,13 @@ const monthRange = (now: number) => {
   return { from: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString(), to: new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString() };
 };
 const hashOf = (claims: Claim[]) => createHash('sha256').update(JSON.stringify(claims.map((c) => [c.eventId, c.amountCents, c.body]))).digest('hex');
+
+function billingOf(claims: Claim[]): Preview['billing'] {
+  const metered = claims.map((c) => ({ kind: c.kind, model: c.model, basis: (c.calc as Calc).basis })).filter((c) => c.basis && c.basis !== 'subscription');
+  if (!metered.length) return null;
+  const models = (kind: string) => new Set(metered.filter((c) => c.kind === kind).map((c) => c.model)).size;
+  return { billedModels: models('billed'), notionalModels: models('notional'), assumed: metered.some((c) => isAssumed(c.basis)), fromName: metered.some((c) => c.basis === 'prefix') };
+}
 
 const SOURCE_LABEL = { 'claude-code': 'Cost reported by Claude Code', litellm: 'LiteLLM list price', omniroute: 'OmniRoute catalog price', manual: 'Manual rate' } as const;
 
@@ -64,7 +74,7 @@ export async function planRecord(host: Host, company: string, filters: Filters, 
   const kinds = new Set<Kind>(filters.kinds ?? ['billed', 'notional']);
   const items = await evaluate(host, company, { from: filters.from, to: filters.to, agentId: filters.agentId });
   const claims: Claim[] = [];
-  let unpriced = 0, settling = 0, changed = 0, paused = 0, failed = 0;
+  let unpriced = 0, settling = 0, changed = 0, paused = 0, failed = 0, held = 0;
   for (const item of items) {
     if (item.cls !== 'usage' || item.status === 'ignored') continue;
     if (item.status === 'unpriced') { unpriced++; continue; }
@@ -74,18 +84,19 @@ export async function planRecord(host: Host, company: string, filters: Filters, 
     if (!open || item.priced?.status !== 'priced' || !kinds.has(item.priced.calc.kind)) continue;
     if (centsToUnits(item.priced.calc.amountCents) === 0n) continue; // free models are shown, not written
     if (item.settling) { settling++; continue; }
+    if (trigger === 'auto' && isAssumed(item.priced.calc.basis) && !settings.gatewayBillingConfirmed) { held++; continue; }
     if (item.priced.calc.kind === 'notional' && pauseNotional) { paused++; continue; }
     if (item.status === 'failed') failed++;
     if (claims.length >= limit) continue;
     const c = item.priced.calc;
-    claims.push({ eventId: item.event.id, runId: item.event.runId, agentId: item.event.agentId, occurredAt: item.event.occurredAt, kind: c.kind, amountCents: c.amountCents, confidence: c.confidence, snapshotId: c.snapshotId, calc: c, body: recordBody(item, (item.ledger?.revision ?? 0) + 1) });
+    claims.push({ model: item.event.model, eventId: item.event.id, runId: item.event.runId, agentId: item.event.agentId, occurredAt: item.event.occurredAt, kind: c.kind, amountCents: c.amountCents, confidence: c.confidence, snapshotId: c.snapshotId, calc: c, body: recordBody(item, (item.ledger?.revision ?? 0) + 1) });
   }
   const month = monthRange(host.now());
   const before = await monthSpendCents(host.db, company, month.from, month.to);
   const total = (kind: Kind) => sumCents(claims.filter((c) => c.kind === kind).map((c) => c.amountCents));
   return {
     claims, hash: hashOf(claims), count: claims.length, notionalCents: total('notional'), billedCents: total('billed'),
-    unpriced, settling, changed, paused, failed,
+    unpriced, settling, changed, paused, failed, held, billing: billingOf(claims),
     monthBeforeCents: before,
     monthAfterCents: addCents(before, ...claims.filter((c) => c.occurredAt >= month.from && c.occurredAt < month.to).map((c) => c.amountCents)),
     budgets,
@@ -105,7 +116,7 @@ export async function planReverse(host: Host, company: string, filters: Filters)
     if (row?.state === 'reversing') continue;
     if (row?.amountCents && row.state !== 'reversed' && centsToUnits(row.amountCents) !== centsToUnits(e.costCents)) { changed++; continue; }
     claims.push({
-      eventId: e.id, runId: e.runId, agentId: e.agentId, occurredAt: e.occurredAt, kind, amountCents: e.costCents, confidence: null, snapshotId: null, calc: null,
+      model: e.model, eventId: e.id, runId: e.runId, agentId: e.agentId, occurredAt: e.occurredAt, kind, amountCents: e.costCents, confidence: null, snapshotId: null, calc: null,
       body: {
         idempotencyKey: `usage-pricing:reverse:${e.id}:${(row?.revision ?? 0) + 1}`,
         expectedCents: e.costCents, correctedCents: '0', reason: 'Usage Pricing: reversal of a recorded estimate.',
@@ -119,7 +130,7 @@ export async function planReverse(host: Host, company: string, filters: Filters)
   const thisMonth = claims.filter((c) => c.occurredAt >= month.from && c.occurredAt < month.to).reduce((s, c) => s + centsToUnits(c.amountCents), 0n);
   return {
     claims, hash: hashOf(claims), count: claims.length, notionalCents: total('notional'), billedCents: total('billed'),
-    unpriced: 0, settling: 0, changed, paused: 0, failed: 0, monthBeforeCents: before,
+    unpriced: 0, settling: 0, changed, paused: 0, failed: 0, held: 0, billing: null, monthBeforeCents: before,
     monthAfterCents: addCents(before, ...(thisMonth ? [`-${sumCents(claims.filter((c) => c.occurredAt >= month.from && c.occurredAt < month.to).map((c) => c.amountCents))}`] : [])),
     budgets: { ok: true, errorCode: null, policiesChecked: false, budgets: [], caps: [], any: false, signature: '' },
   };
@@ -142,6 +153,8 @@ export async function startBatch(host: Host, company: string, kind: 'record' | '
   const id = host.uuid();
   await insertBatch(host.db, company, { id, kind, trigger, requestedBy: user, previewHash, filters, eventCount: p.count, notionalCents: p.notionalCents, billedCents: p.billedCents }, nowIso(host));
   await claimRows(host.db, company, kind === 'record' ? 'writing' : 'reversing', id, p.claims, nowIso(host));
+  // The preview showed how metered usage is counted, so automatic recording may follow it from now on.
+  if (kind === 'record' && trigger === 'manual' && p.billing?.assumed) await patchSettings(host, company, { gatewayBillingConfirmed: true });
   // A person who records or reverses again has seen the state, so an old rejection is retried.
   await clearState(host.db, company, 'paperclipRejected');
   await host.activity(company, `Usage Pricing started ${kind === 'record' ? 'recording' : 'reversing'} ${p.count} costs`, { batchId: id });
@@ -205,7 +218,7 @@ export async function drain(host: Host, company: string, limits: { max?: number;
 
 type Outcome = { type: 'ok' | 'transport' | 'rejected' } | { type: 'throttled'; waitMs: number };
 
-async function send(host: Host, company: string, auth: { origin: string; token: string }, row: LedgerRow): Promise<Outcome> {
+async function send(host: Host, company: string, auth: PaperclipAuth, row: LedgerRow): Promise<Outcome> {
   const reversing = row.state === 'reversing';
   const done = reversing ? 'reversed' : 'recorded';
   const body = row.requestBody!;
@@ -219,7 +232,7 @@ async function send(host: Host, company: string, auth: { origin: string; token: 
   };
   let res;
   try {
-    res = await trustedFetch('paperclip', auth.origin, 'POST', `/api/companies/${company}/accounting/events/${row.eventId}/adjustments`, auth.token, JSON.stringify(body));
+    res = await paperclipRequest(host, company, auth, 'POST', `/api/companies/${company}/accounting/events/${row.eventId}/adjustments`, JSON.stringify(body));
   } catch (e) {
     return retryLater(errorCode(e));
   }

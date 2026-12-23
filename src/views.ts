@@ -1,14 +1,15 @@
 // Read models for the UI. Billed and API-equivalent amounts are always kept apart. Money is a cents string.
 import type { Host } from './host.ts';
-import { evaluate, type Item, type Status } from './evaluate.ts';
+import { evaluate, pricingContext, type Item, type Status } from './evaluate.ts';
 import { checkBudgets, dailyCap, type BudgetStatus } from './ledger/budget-check.ts';
-import { credentialProblem } from './ledger/client.ts';
-import { isGatewayRoute, routeKey } from './pricing/classify.ts';
+import type { KeyInfo } from './actions.ts';
+import { credentialProblem, paperclipAddress, paperclipProblem } from './ledger/client.ts';
+import { isGatewayRoute, routeKey, treatmentFor } from './pricing/classify.ts';
 import { sumCents } from './pricing/money.ts';
-import { lookupEntry, tokensOf } from './pricing/resolve.ts';
-import type { Calc, Confidence, Kind, Override, Rates, ReasonCode, RouteRule, SourceId } from './pricing/types.ts';
+import { catalogFor, price, tokensOf } from './pricing/resolve.ts';
+import { isAssumed, type Basis, type Calc, type Confidence, type Kind, type Override, type Rates, type ReasonCode, type RouteRule, type SourceId, type UsageEvent } from './pricing/types.ts';
 import { loadSettings, type Settings } from './settings.ts';
-import { getState, listBatches, loadAgents, loadFees, loadOverrides, loadRules, loadSnapshots, runStatus, snapshotHeaders, type Batch, type Fee } from './store/db.ts';
+import { gatewayConnectionIds, getState, listBatches, loadAgents, loadFees, loadOverrides, loadRules, runStatus, snapshotHeaders, type Batch, type Fee } from './store/db.ts';
 import { syncStatus, type SyncStatus } from './sync.ts';
 
 export const STALE_MS = 7 * 86_400_000;
@@ -63,7 +64,7 @@ export function summarize(items: Item[], agents: { id: string; name: string; run
       continue;
     }
     // Recorded rows come from the ledger; their details come from the saved state, not from a fresh price.
-    const calc = item.priced?.status === 'priced' ? item.priced.calc : null;
+    const calc = item.priced?.status === 'priced' ? item.priced.calc : item.ledger?.calc ?? null;
     const saved = item.ledger?.requestBody?.pricing?.version as string | undefined;
     const version = (e.provenanceVersion ?? saved ?? '').split(':');
     const kind = item.kind;
@@ -135,7 +136,7 @@ export async function status(host: Host, company: string): Promise<StatusView> {
     settings, sources,
     hasPrices: (await snapshotHeaders(host.db, company)).length > 0,
     omniroute: { url: config.omnirouteUrl, problem: credentialProblem(config.omnirouteUrl, config.omnirouteKey, config.omnirouteKeyOrigin) },
-    paperclip: { url: config.paperclipUrl, problem: credentialProblem(config.paperclipUrl, config.paperclipKey, config.paperclipKeyOrigin), rejected: !!await getState(host.db, company, 'paperclipRejected') },
+    paperclip: { url: config.paperclipUrl, problem: paperclipProblem(config), rejected: !!await getState(host.db, company, 'paperclipRejected') },
     budgets, budgetAcknowledged: settings.budgetAck === budgets.signature, recordedThisMonthNotionalCents: month,
   };
 }
@@ -153,23 +154,21 @@ export async function overview(host: Host, company: string, period: { from?: str
   const summary = summarize(items, agents);
   const rules = await loadRules(host.db, company), overrides = await loadOverrides(host.db, company);
   const ruleMap = new Map(rules.map((r) => [routeKey(r), r]));
-  const routes = new Map<string, { provider: string; biller: string; model: string; reported: boolean }>();
+  const routes = new Map<string, { provider: string; biller: string; model: string; reported: boolean; event: UsageEvent }>();
   for (const i of items) if (i.cls === 'usage' || i.cls === 'ours') {
     const key = routeKey(i.event);
-    const r = routes.get(key) ?? routes.set(key, { provider: i.event.provider, biller: i.event.biller, model: i.event.model, reported: false }).get(key)!;
+    const r = routes.get(key) ?? routes.set(key, { provider: i.event.provider, biller: i.event.biller, model: i.event.model, reported: false, event: i.event }).get(key)!;
     if (i.priced?.status === 'priced' && i.priced.calc.source === 'claude-code') r.reported = true;
   }
-  const snapshots = await loadSnapshots(host.db, company, [...routes.values()].map((r) => ruleMap.get(routeKey(r))?.priceKey ?? r.model));
+  const ctx = await pricingContext(host, company, items.map((i) => i.event));
   const prices: PriceRow[] = [...routes.values()].map((r) => {
     const rule = ruleMap.get(routeKey(r)) ?? null;
     const history = overrides.filter((o) => routeKey(o) === routeKey(r)).reverse();
-    const source: SourceId = rule?.priceSource ?? 'litellm';
-    const snapshot = snapshots[source].at(-1);
-    const entry = snapshot ? lookupEntry(snapshot, rule?.priceKey || r.model) : null;
+    const hit = catalogFor({ ...r.event, occurredAt: new Date(host.now()).toISOString() }, ctx, rule ?? undefined);
     const base = { provider: r.provider, biller: r.biller, model: r.model, history, rule };
     if (history[0]) return { ...base, source: 'manual' as const, rates: history[0], asOf: history[0].createdAt };
-    if (r.reported) return { ...base, source: 'claude-code' as const, rates: entry, asOf: snapshot?.fetchedAt ?? null };
-    return entry?.input != null ? { ...base, source, rates: entry, asOf: snapshot!.fetchedAt } : { ...base, source: 'none' as const, rates: null, asOf: null };
+    if (r.reported) return { ...base, source: 'claude-code' as const, rates: hit?.entry ?? null, asOf: hit?.snapshot.fetchedAt ?? null };
+    return hit?.entry.input != null ? { ...base, source: hit.source, rates: hit.entry, asOf: hit.snapshot.fetchedAt } : { ...base, source: 'none' as const, rates: null, asOf: null };
   });
   return { ...summary, status: await status(host, company), batches: await listBatches(host.db, company), fees: await loadFees(host.db, company), prices };
 }
@@ -189,40 +188,99 @@ export async function runView(host: Host, company: string, runId: string): Promi
   };
 }
 
+export interface GatewayModel {
+  provider: string; biller: string; model: string; events: number;
+  /** null when this model is deliberately not priced. */
+  kind: Kind | null; basis: Basis; priced: boolean; reason: ReasonCode | null; source: Calc['source'] | null; rates: Rates | null;
+  rule: RouteRule | null; override: Override | null; combo: boolean; auto: boolean; free: boolean;
+}
 export interface SetupView {
-  status: StatusView; subscriptionRuns: number; subscriptionNotionalCents: string; subscriptionUnpriced: number;
-  routes: { provider: string; biller: string; model: string; events: number; rule: RouteRule | null; override: Override | null; catalog: { found: boolean; combo: boolean; auto: boolean; priced: boolean; free: boolean; rates: Rates | null } }[];
-  manualRecorded: boolean; fees: Fee[];
-  config: { omnirouteUrl: string | null; omnirouteKeyId: string | null; omnirouteKeyOrigin: string | null; paperclipUrl: string | null; paperclipKeyId: string | null; paperclipKeyOrigin: string | null; settleMinutes: number };
+  status: StatusView;
+  subscription: { runs: number; notionalCents: string; unpricedRuns: number };
+  gateway: {
+    runs: number; models: GatewayModel[]; connectionIds: string[];
+    url: string | null; keyId: string | null; problem: string | null;
+    billing: Settings['gatewayBilling']; confirmed: boolean;
+  };
+  recording: {
+    keyId: string | null; key: KeyInfo | null; rejected: boolean; problem: string | null;
+    /** Where the worker reaches Paperclip; null when no address answered. */
+    address: string | null;
+    added: { count: number; cents: string; lastAt: string | null };
+    /** Priced costs not yet in Paperclip, and how many of those wait for someone to see how they are counted. */
+    pending: number; held: number; manualRecorded: boolean;
+  };
+  fees: Fee[];
+  config: { paperclipUrl: string | null; settleMinutes: number };
 }
 
 export async function setupView(host: Host, company: string): Promise<SetupView> {
   const items = await evaluate(host, company);
-  const rules = await loadRules(host.db, company), overrides = await loadOverrides(host.db, company);
-  const gateway = new Map<string, { provider: string; biller: string; model: string; events: number }>();
-  for (const i of items) {
-    if (!isGatewayRoute(i.event) || (i.cls !== 'usage' && i.cls !== 'ours')) continue;
-    const key = routeKey(i.event);
-    const r = gateway.get(key) ?? gateway.set(key, { provider: i.event.provider, biller: i.event.biller, model: i.event.model, events: 0 }).get(key)!;
-    r.events++;
-  }
-  const snapshots = await loadSnapshots(host.db, company, [...gateway.values()].flatMap((r) => [r.model, rules.find((x) => routeKey(x) === routeKey(r))?.priceKey ?? r.model]));
-  const sub = summarize(items.filter((i) => i.event.billingType === 'subscription_included'));
   const config = await host.config(company);
+  const settings = await loadSettings(host, company);
+  const ctx = await pricingContext(host, company, items.map((i) => i.event));
+  const now = new Date(host.now()).toISOString();
+
+  const latest = new Map<string, { event: UsageEvent; events: number }>();
+  const gatewayRuns = new Set<string>(), subscriptionRuns = new Set<string>(), unpricedRuns = new Set<string>();
+  for (const i of items) {
+    const e = i.event;
+    if (i.cls !== 'usage' && i.cls !== 'ours') continue;
+    if (e.billingType === 'subscription_included' && e.runId) {
+      subscriptionRuns.add(e.runId);
+      if (i.status === 'unpriced') unpricedRuns.add(e.runId);
+    }
+    if (!isGatewayRoute(e)) continue;
+    if (e.runId) gatewayRuns.add(e.runId);
+    const key = routeKey(e);
+    const seen = latest.get(key);
+    latest.set(key, { event: e, events: (seen?.events ?? 0) + 1 });
+  }
+  const models: GatewayModel[] = [...latest.values()].map(({ event, events }) => {
+    const rule = ctx.rules.get(routeKey(event));
+    const e = { ...event, occurredAt: now };
+    const treated = treatmentFor(e, rule, settings.gatewayBilling);
+    const p = price(e, ctx);
+    const hit = catalogFor(e, ctx, rule);
+    const kind = treated.treatment === 'billed' || treated.treatment === 'notional' ? treated.treatment : null;
+    return {
+      provider: event.provider, biller: event.biller, model: event.model, events, kind, basis: treated.basis,
+      priced: p.status === 'priced', reason: p.status === 'unpriced' ? p.reason : null,
+      source: p.status === 'priced' ? p.calc.source : null, rates: p.status === 'priced' ? p.calc.rates : hit?.entry ?? null,
+      rule: rule ?? null, override: ctx.overrides.filter((o) => routeKey(o) === routeKey(event)).at(-1) ?? null,
+      combo: !!hit?.entry.flags.combo, auto: event.model.startsWith('auto/') || !!hit?.entry.flags.auto,
+      free: hit?.entry.input != null && Number(hit.entry.input) === 0 && Number(hit.entry.output) === 0,
+    };
+  }).sort((a, b) => b.events - a.events || a.model.localeCompare(b.model));
+
+  const s = summarize(items);
+  const subscription = summarize(items.filter((i) => i.event.billingType === 'subscription_included'));
+  const added = items.filter((i) => i.cls === 'ours');
+  const open = items.filter((i) => i.status === 'not_recorded' && !i.settling && i.priced?.status === 'priced' && Number(i.amountCents) > 0);
+  const batches = await listBatches(host.db, company, 200);
+  const manual = batches.filter((b) => b.kind === 'record' && b.done > 0);
   return {
-    status: await status(host, company), subscriptionRuns: sub.totals.subscriptionRuns, subscriptionNotionalCents: sub.totals.notionalCents, subscriptionUnpriced: sub.totals.unpricedEvents,
-    routes: [...gateway.values()].map((r) => {
-      const rule = rules.find((x) => routeKey(x) === routeKey(r)) ?? null;
-      const snap = snapshots.omniroute.at(-1);
-      const e = snap ? lookupEntry(snap, rule?.priceKey || r.model) : null;
-      return { ...r, rule, override: overrides.filter((o) => routeKey(o) === routeKey(r)).at(-1) ?? null, catalog: { found: !!e, combo: !!e?.flags.combo, auto: !!e?.flags.auto, priced: e?.input != null && e?.output != null, free: e?.input != null && Number(e.input) === 0 && Number(e.output) === 0, rates: e } };
-    }),
-    manualRecorded: (await listBatches(host.db, company, 200)).some((b) => b.kind === 'record' && b.trigger === 'manual' && b.done > 0),
-    fees: await loadFees(host.db, company),
-    config: {
-      omnirouteUrl: config.omnirouteUrl, omnirouteKeyId: config.omnirouteKey?.secretId ?? null, omnirouteKeyOrigin: config.omnirouteKeyOrigin,
-      paperclipUrl: config.paperclipUrl, paperclipKeyId: config.paperclipKey?.secretId ?? null, paperclipKeyOrigin: config.paperclipKeyOrigin, settleMinutes: config.settleMinutes,
+    status: await status(host, company),
+    subscription: { runs: subscriptionRuns.size, notionalCents: subscription.totals.notionalCents, unpricedRuns: unpricedRuns.size },
+    gateway: {
+      runs: gatewayRuns.size, models, connectionIds: await gatewayConnectionIds(host.db, company),
+      url: config.omnirouteUrl, keyId: config.omnirouteKey?.secretId ?? null,
+      problem: config.omnirouteUrl || config.omnirouteKey ? credentialProblem(config.omnirouteUrl, config.omnirouteKey, config.omnirouteKeyOrigin) : 'not_configured',
+      billing: settings.gatewayBilling, confirmed: settings.gatewayBillingConfirmed,
     },
+    recording: {
+      keyId: config.paperclipKey?.secretId ?? null,
+      key: await getState<KeyInfo>(host.db, company, 'paperclipKey'),
+      rejected: !!await getState(host.db, company, 'paperclipRejected'),
+      problem: paperclipProblem(config),
+      address: config.paperclipKey && !paperclipProblem(config) ? (await paperclipAddress(host, company, config))?.origin ?? null : null,
+      added: { count: added.length, cents: sumCents([s.totals.recordedNotionalCents, s.totals.recordedBilledCents]), lastAt: manual[0]?.createdAt ?? null },
+      pending: open.length,
+      held: settings.gatewayBillingConfirmed ? 0 : open.filter((i) => i.priced!.status === 'priced' && isAssumed((i.priced as { calc: Calc }).calc.basis)).length,
+      manualRecorded: batches.some((b) => b.kind === 'record' && b.trigger === 'manual' && b.done > 0),
+    },
+    fees: await loadFees(host.db, company),
+    config: { paperclipUrl: config.paperclipUrl, settleMinutes: config.settleMinutes },
   };
 }
 

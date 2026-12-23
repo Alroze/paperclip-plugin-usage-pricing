@@ -54,7 +54,7 @@ export function PriceEditor({ companyId, route, rates, mode, onSaved }: { compan
           <div className="row"><Btn onClick={() => setTargets([...targets, { model: '', weight: '0', ...fieldsFrom(null) }])}>Add target</Btn><span role="status" className="hint">Shares add to {total}%{total === 100 ? '' : ' (must be 100%)'}</span></div>
         </>
       )}
-      <div className="field"><label htmlFor={`${id}-from`}>Applies to usage from</label><div className="row"><input id={`${id}-from`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="hint">Empty means all usage. Recorded costs are never repriced.</span></div></div>
+      <div className="field"><label htmlFor={`${id}-from`}>Applies to usage from</label><div className="row"><input id={`${id}-from`} type="date" value={from} onChange={(e) => setFrom(e.target.value)} /><span className="hint">Empty means all usage. Added costs are never repriced.</span></div></div>
       <label className="opt"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} />This model is free (allow a price of 0)</label>
       {error ? <ErrorBox error={error} /> : null}
       <div><button type="submit" className="btn primary" disabled={busy || (mode === 'blend' && total !== 100)}>{busy ? 'Saving' : 'Save price'}</button></div>

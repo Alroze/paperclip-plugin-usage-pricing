@@ -4,6 +4,7 @@ import { classify, routeKey, settleBlock, type Classification } from './pricing/
 import { price, type PricingContext } from './pricing/resolve.ts';
 import type { Kind, Priced, UsageEvent } from './pricing/types.ts';
 import { centsToUnits } from './pricing/money.ts';
+import { loadSettings } from './settings.ts';
 import { ledgerRows, loadEvents, loadOverrides, loadRules, loadSnapshots, type EventFilter, type LedgerRow } from './store/db.ts';
 
 export type Status = 'recorded' | 'not_recorded' | 'writing' | 'uncertain' | 'reversing' | 'reversed' | 'superseded' | 'failed' | 'unpriced' | 'ignored' | 'external' | 'overage' | 'not_covered';
@@ -15,7 +16,7 @@ export interface Item {
 export async function pricingContext(host: Host, company: string, events: UsageEvent[]): Promise<PricingContext> {
   const [rules, overrides] = [await loadRules(host.db, company), await loadOverrides(host.db, company)];
   const keys = [...events.map((e) => e.model), ...rules.map((r) => r.priceKey)].filter(Boolean);
-  return { rules: new Map(rules.map((r) => [routeKey(r), r])), overrides, snapshots: await loadSnapshots(host.db, company, keys) };
+  return { rules: new Map(rules.map((r) => [routeKey(r), r])), overrides, snapshots: await loadSnapshots(host.db, company, keys), gatewayBilling: (await loadSettings(host, company)).gatewayBilling };
 }
 
 export function itemFor(event: UsageEvent, ctx: PricingContext, ledger: LedgerRow | null, now: number, settleMinutes: number): Item {

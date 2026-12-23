@@ -4,13 +4,13 @@ import { errorText, exact, money, API_EQUIVALENT_TIP } from './format.ts';
 
 export const css = `
 .up{display:grid;gap:16px;font-size:13px;min-width:0;max-width:1100px;padding:2px;color:var(--foreground)}.up *{box-sizing:border-box}
-.up h2{font-size:18px;margin:0}.up h3{font-size:14px;margin:0}.up p{margin:0}.up .muted{color:var(--muted-foreground)}.up .hint{color:var(--muted-foreground);font-size:12px}
+.up h2{font-size:18px;margin:0}.up h3{font-size:14px;font-weight:600;margin:0}.up p{margin:0}.up .muted{color:var(--muted-foreground)}.up .hint{color:var(--muted-foreground);font-size:12px}
 .up button,.up select,.up input{font:inherit}.up :focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}
 .up .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.up .spread{justify-content:space-between}
 .up .btn{padding:6px 12px;min-height:30px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--foreground);cursor:pointer}
 .up .btn:hover:not(:disabled){background:var(--accent)}.up .btn.primary{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
 .up .btn.primary:hover:not(:disabled){opacity:.9;background:var(--primary)}.up .btn:disabled{opacity:.5;cursor:not-allowed}
-.up .link{appearance:none;border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;text-align:left}
+.up a:not(.btn){text-decoration:underline;text-underline-offset:2px;color:inherit}.up .link{appearance:none;border:0;background:none;padding:0;color:inherit;text-decoration:underline;cursor:pointer;text-align:left}
 .up .field{display:grid;gap:4px;min-width:0}.up .field>label,.up legend{font-weight:600}
 .up input[type=text],.up input[type=password],.up input[type=date],.up input[type=number],.up select{padding:5px 8px;min-height:30px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground);max-width:100%;min-width:0}
 .up fieldset{border:1px solid var(--border);border-radius:8px;padding:10px 12px;display:grid;gap:8px;margin:0;min-width:0}
@@ -38,14 +38,35 @@ export const css = `
 .up progress{width:100%;height:10px}
 .up ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}.up .stepno{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1px solid var(--border);font-size:12px;font-weight:600;flex:none}
 .up .stepno.done{background:#16a34a;border-color:#16a34a;color:#fff}
+.up .setup{display:grid;gap:14px;max-width:720px;min-width:0}.up .card>.head{display:flex;justify-content:space-between;align-items:center;gap:8px 12px}
+.up .card p,.up .card li{line-height:1.5}.up .card:focus{outline:none}.up .card:focus-visible{outline:2px solid var(--ring,#2563eb);outline-offset:2px}
+.up .actions{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.up .note{color:var(--muted-foreground);font-size:12px;border-top:1px solid var(--border);padding-top:8px}
+.up details.advanced{border:1px solid var(--border);border-radius:10px;padding:12px 16px;min-width:0}.up details.advanced>summary{cursor:pointer;font-weight:600}
+.up details.advanced>div{display:grid;gap:18px;padding-top:12px}.up .item{display:grid;gap:6px;min-width:0}.up .item h4{font-size:13px;font-weight:600;margin:0}
+.up .disclosure{display:grid;gap:6px}.up fieldset:disabled{opacity:.7}
+@media (max-width:480px){.up .card .actions>.btn{width:100%}.up .card .actions{gap:10px}.up table.stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.up table.stack tr{display:block;padding:8px 0;border-bottom:1px solid var(--border)}.up table.stack th,.up table.stack td{display:block;border:0;padding:2px 0}}
 .up .rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}.up .rates input{width:100%}
 `;
 
 export function Root({ children, label }: { children: ReactNode; label?: string }) {
   return <section className="up" aria-label={label ?? 'Usage pricing'}><style>{css}</style>{children}</section>;
 }
-export const Btn = ({ children, onClick, primary, disabled, label }: { children: ReactNode; onClick: () => void; primary?: boolean; disabled?: boolean; label?: string }) =>
-  <button type="button" className={`btn${primary ? ' primary' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>;
+export const Btn = ({ children, onClick, primary, disabled, label, expanded }: { children: ReactNode; onClick: () => void; primary?: boolean; disabled?: boolean; label?: string; expanded?: boolean }) =>
+  <button type="button" className={`btn${primary ? ' primary' : ''}`} onClick={onClick} disabled={disabled} aria-label={label} aria-expanded={expanded}>{children}</button>;
+export const LinkBtn = ({ children, onClick, disabled, expanded, label }: { children: ReactNode; onClick: () => void; disabled?: boolean; expanded?: boolean; label?: string }) =>
+  <button type="button" className="link" onClick={onClick} disabled={disabled} aria-expanded={expanded} aria-label={label}>{children}</button>;
+
+export type Chip = 'Working' | 'Optional' | 'Connected' | 'Needs attention' | 'Loading';
+/** A setup card. The state is always written out, never shown by colour alone. */
+export function Card({ id, title, chip, busy, children }: { id: string; title: string; chip: Chip; busy?: boolean; children: ReactNode }) {
+  const tone = chip === 'Working' || chip === 'Connected' ? 'ok' : chip === 'Needs attention' ? 'warn' : '';
+  return (
+    <section className="card" id={id} tabIndex={-1} aria-labelledby={`${id}-title`} aria-busy={busy || undefined}>
+      <div className="head"><h3 id={`${id}-title`}>{title}</h3><span className={`chip ${tone}`}>{(chip === 'Working' || chip === 'Connected') && <span aria-hidden="true">✓ </span>}{chip}</span></div>
+      {children}
+    </section>
+  );
+}
 export const Banner = ({ tone, children }: { tone: 'error' | 'warn' | 'ok' | 'info'; children: ReactNode }) =>
   <div className={`banner ${tone}`} role={tone === 'error' ? 'alert' : 'status'}>{children}</div>;
 export const Money = ({ cents }: { cents: string | null }) => <span title={cents === null ? 'No price known' : exact(cents)}>{money(cents)}</span>;
@@ -55,7 +76,7 @@ export const Skeleton = ({ rows = 4 }: { rows?: number }) => (
 );
 export const ErrorBox = ({ error, retry }: { error: unknown; retry?: () => void }) => {
   const e = errorText(error);
-  return <Banner tone="error"><span>{e.message} <span className="hint">Error code: {e.code}</span></span>{retry && <div><Btn onClick={retry}>Try again</Btn></div>}</Banner>;
+  return <Banner tone="error"><span>{e.message}{e.code && <span className="hint"> Error code: {e.code}</span>}</span>{retry && <div><Btn onClick={retry}>Try again</Btn></div>}</Banner>;
 };
 
 /** Runs a worker action or any async step with a busy flag and a safe error. */

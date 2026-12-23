@@ -48,10 +48,11 @@ describe('ledger', { skip }, () => {
     const b = await seed(pg, { provider: 'openai', biller: 'openai', model: 'gpt-test-1', input: 1_000_000, output: 0 });
     const c = await gateway(pg, { input: 1_000_000, output: 0 });
     let plan = await planRecord(host, COMPANY, {});
-    assert.equal(plan.count, 2);
-    assert.equal(plan.unpriced, 1, 'gateway route has no rule yet');
-    await saveRule(host.db, COMPANY, { provider: 'openai', biller: 'unknown', model: 'test-combo', treatment: 'billed', priceSource: 'omniroute', priceMode: 'catalog', priceKey: 'test-combo', confirmedFree: false }, 'u', new Date(host.now()).toISOString());
+    assert.equal(plan.count, 3, 'gateway usage is billed by default');
+    const rule = (treatment: 'billed' | 'notional') => saveRule(host.db, COMPANY, { provider: 'openai', biller: 'unknown', model: 'test-combo', treatment, priceSource: 'omniroute', priceMode: 'catalog', priceKey: 'test-combo', confirmedFree: false }, 'u', new Date(host.now()).toISOString());
+    await rule('notional');
     await assert.rejects(startBatch(host, COMPANY, 'record', {}, plan.hash, 'owner-user'), /preview_changed/);
+    await rule('billed');
     plan = await planRecord(host, COMPANY, {});
     assert.deepEqual([plan.count, plan.notionalCents, plan.billedCents], [3, '175.0000000', '100.0000000']);
     assert.equal(plan.monthAfterCents, '275.0000000');
@@ -266,8 +267,8 @@ describe('ledger', { skip }, () => {
     const run = await claudeRun();
     await gateway(pg);
     const setup = await setupView(host, COMPANY);
-    assert.deepEqual([setup.subscriptionRuns, setup.subscriptionNotionalCents], [1, '50.0000000']);
-    assert.deepEqual([setup.routes[0]!.model, setup.routes[0]!.catalog.combo, setup.routes[0]!.catalog.priced], ['test-combo', true, true]);
+    assert.deepEqual([setup.subscription.runs, setup.subscription.notionalCents], [1, '50.0000000']);
+    assert.deepEqual([setup.gateway.models[0]!.model, setup.gateway.models[0]!.combo, setup.gateway.models[0]!.priced, setup.gateway.models[0]!.basis], ['test-combo', true, true, 'default']);
     const view = await runView(host, COMPANY, run.runId);
     assert.deepEqual([view.running, view.lines[0]!.status, view.lines[0]!.amountCents], [false, 'not_recorded', '50.0000000']);
     assert.equal((await runView(host, OTHER, run.runId)).lines.length, 0);
