@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Links to the plugin page (dashboard widget, sidebar, settings) no longer end in "Organization not found".
+
 ## 0.2.0
 
 Setup was rebuilt.

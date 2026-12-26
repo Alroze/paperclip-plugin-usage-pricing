@@ -8,6 +8,7 @@ import { parseLiteLlm } from '../src/sources/litellm.ts';
 import { parseOmniRoute } from '../src/sources/omniroute.ts';
 import type { RouteRule, Snapshot, UsageEvent } from '../src/pricing/types.ts';
 import { LITELLM } from './fakes.ts';
+import { pluginPagePath } from '../src/ui/format.ts';
 
 const R = { input: '300.0000000', cacheRead: '30.0000000', cacheWrite5m: '375.0000000', cacheWrite1h: '600.0000000', output: '1500.0000000' };
 const ok = (r: ReturnType<typeof calculate>) => { assert.ok(r.ok, JSON.stringify(r)); return r; };
@@ -158,4 +159,10 @@ test('billed or API-equivalent: rule, then the gateway answer, then a subscripti
   for (const prefix of SUBSCRIPTION_PREFIXES) assert.deepEqual(of({ model: `${prefix}x` }), { treatment: 'notional', basis: 'prefix' });
   assert.deepEqual(of({ model: 'openrouter/cc/x' }), { treatment: 'billed', basis: 'default' });
   assert.deepEqual(of({ billingType: 'subscription_included' }), { treatment: 'notional', basis: 'subscription' });
+});
+
+test('plugin page links carry the company prefix', () => {
+  assert.equal(pluginPagePath('ABC'), '/ABC/usage-pricing');
+  assert.equal(pluginPagePath('ABC', '#unpriced'), '/ABC/usage-pricing#unpriced');
+  assert.equal(pluginPagePath(null), '/usage-pricing');
 });

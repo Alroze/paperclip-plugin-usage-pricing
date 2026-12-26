@@ -1,14 +1,15 @@
 // The smaller surfaces: sidebar link, dashboard widget, agent tab and run details.
 import { useEffect, useRef, useState } from 'react';
-import { usePluginData, useHostNavigation, type PluginDetailTabProps, type PluginSidebarProps, type PluginHostContext, type PluginWidgetProps } from '@paperclipai/plugin-sdk/ui';
+import { usePluginData, type PluginDetailTabProps, type PluginSidebarProps, type PluginHostContext, type PluginWidgetProps } from '@paperclipai/plugin-sdk/ui';
 import type { AgentView, Overview, RunView } from '../views.ts';
 import { CONFIDENCE, KIND, REASON, SOURCE, STATUS, count, day, int, money, periodRange, rate } from './format.ts';
 import { ApiEquivalent, ErrorBox, Money, Root, Skeleton } from './kit.tsx';
+import { usePageLink } from './links.ts';
 
 export function UsagePricingSidebar(_: PluginSidebarProps) {
-  const nav = useHostNavigation();
+  const pageLink = usePageLink();
   return (
-    <a {...nav.linkProps('/usage-pricing')} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', fontSize: 13, fontWeight: 500, color: 'inherit', textDecoration: 'none' }}>
+    <a {...pageLink()} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 12px', fontSize: 13, fontWeight: 500, color: 'inherit', textDecoration: 'none' }}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" /></svg>
       Usage pricing
     </a>
@@ -16,7 +17,7 @@ export function UsagePricingSidebar(_: PluginSidebarProps) {
 }
 
 export function UsagePricingWidget({ context }: PluginWidgetProps) {
-  const nav = useHostNavigation();
+  const pageLink = usePageLink();
   const q = usePluginData<Overview>('overview', { companyId: context.companyId, ...periodRange('month', { from: '', to: '' }) });
   if (q.error) return <Root><ErrorBox error={q.error} retry={q.refresh} /></Root>;
   if (!q.data) return <Root><Skeleton rows={3} /></Root>;
@@ -30,7 +31,7 @@ export function UsagePricingWidget({ context }: PluginWidgetProps) {
   const synced = Object.values(s.sources).map((x) => x.lastSuccess).filter(Boolean).sort().at(-1);
   return (
     <Root>
-      <div className="row spread"><h3>Usage pricing, this month</h3><a {...nav.linkProps('/usage-pricing')}>Details</a></div>
+      <div className="row spread"><h3>Usage pricing, this month</h3><a {...pageLink()}>Details</a></div>
       <div className="tiles">
         <div className="tile notional"><span><ApiEquivalent /></span><span className="big"><Money cents={t.notionalCents} /></span></div>
         <div className="tile billed"><span>Billed estimate</span><span className="big"><Money cents={t.billedCents} /></span></div>

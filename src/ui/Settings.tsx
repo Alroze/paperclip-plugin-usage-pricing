@@ -8,6 +8,7 @@ import { GatewayCard, gatewayConfigured, gatewayVisible } from './Gateway.tsx';
 import { useRights, type Rights } from './hooks.ts';
 import { Banner, Btn, Card, ErrorBox, Money, Root, Skeleton, useRun, type Chip } from './kit.tsx';
 import { keyState, RecordingCard } from './Recording.tsx';
+import { usePageLink } from './links.ts';
 
 export function rightsMessage(r: Rights): string | null {
   if (r.instanceAdmin && r.companyAdmin) return null;
@@ -17,13 +18,13 @@ export function rightsMessage(r: Rights): string | null {
 }
 
 function SubscriptionCard({ data, loadingPrices, canRetry, primary, onRetry, busy }: { data: SetupView; loadingPrices: boolean; canRetry: boolean; primary: boolean; onRetry: () => void; busy: boolean }) {
-  const nav = useHostNavigation();
+  const pageLink = usePageLink();
   const s = data.subscription;
   const lite = data.status.sources.litellm;
   const off = !data.status.settings.litellmEnabled;
   const failed = !off && !!lite?.errorCode && !lite.lastSuccess;
   const chip: Chip = loadingPrices ? 'Loading' : failed ? 'Needs attention' : 'Working';
-  const unpriced = <a {...nav.linkProps('/usage-pricing#unpriced')}>See which</a>;
+  const unpriced = <a {...pageLink('#unpriced')}>See which</a>;
   return (
     <Card id="subscription" title="Subscription usage" chip={chip} busy={loadingPrices}>
       {loadingPrices ? <p role="status">{s.runs ? `${count(s.runs, 'subscription run')} found. ` : ''}Getting public list prices…</p>
@@ -52,7 +53,7 @@ export function UsagePricingSettings({ context }: PluginPageProps) {
 }
 
 function SettingsBody({ companyId }: { companyId: string }) {
-  const nav = useHostNavigation();
+  const pageLink = usePageLink();
   const rights = useRights(companyId);
   const query = usePluginData<SetupView>('setup', { companyId });
   const [data, setData] = useState<SetupView | null>(null);
@@ -84,7 +85,7 @@ function SettingsBody({ companyId }: { companyId: string }) {
 
   const header = (
     <>
-      <div className="row spread"><h2>Usage pricing</h2><a {...nav.linkProps('/usage-pricing')}>Open usage pricing</a></div>
+      <div className="row spread"><h2>Usage pricing</h2><a {...pageLink()}>Open usage pricing</a></div>
       <p className="muted">Paperclip shows $0 for subscription and gateway usage. This plugin works out what that usage is worth. Nothing in Paperclip changes until you approve a preview.</p>
     </>
   );

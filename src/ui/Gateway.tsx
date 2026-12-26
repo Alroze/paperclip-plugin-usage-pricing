@@ -1,6 +1,6 @@
 // The gateway card: find the gateway from the AI connections, take over or paste its key, and show what got priced.
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { usePluginAction, useHostNavigation } from '@paperclipai/plugin-sdk/ui';
+import { usePluginAction } from '@paperclipai/plugin-sdk/ui';
 import type { SetupView } from '../views.ts';
 import { gatewayAddress } from '../net/address.ts';
 import { call } from './api.ts';
@@ -8,6 +8,7 @@ import { Billing } from './billing.tsx';
 import { connectGateway, disconnectGateway, gatewayError, hostOf, listSecrets, offeredGateways, type Connection, type Secret } from './flows.ts';
 import { count, day, int } from './format.ts';
 import { Banner, Btn, Card, ErrorBox, LinkBtn, useRun, type Chip } from './kit.tsx';
+import { usePageLink } from './links.ts';
 
 const ADDRESS_PROBLEM = {
   empty: 'Enter the gateway address.',
@@ -24,7 +25,7 @@ export const gatewayVisible = (g: SetupView['gateway']) => g.runs > 0 || gateway
 export function GatewayCard({ companyId, data, canConnect, canChoose, primary, onChanged, onPerModel }: {
   companyId: string; data: SetupView; canConnect: boolean; canChoose: boolean; primary: boolean; onChanged: () => void; onPerModel: () => void;
 }) {
-  const nav = useHostNavigation();
+  const pageLink = usePageLink();
   const g = data.gateway;
   const sync = data.status.sources.omniroute;
   const connected = gatewayConfigured(g) && !g.problem && !!sync?.lastSuccess;
@@ -43,7 +44,7 @@ export function GatewayCard({ companyId, data, canConnect, canChoose, primary, o
   const autos = unpriced.filter((m) => m.auto);
   const combos = g.models.some((m) => m.priced && m.combo);
   const chip: Chip = failing || (gatewayConfigured(g) && !connected) ? 'Needs attention' : connected ? 'Connected' : 'Optional';
-  const unpricedLink = <a {...nav.linkProps('/usage-pricing#unpriced')}>Set a price</a>;
+  const unpricedLink = <a {...pageLink('#unpriced')}>Set a price</a>;
   const billing = (connected || priced > 0) && g.models.length > 0 && <Billing companyId={companyId} gateway={g} canChange={canChoose} hasRecorded={data.recording.added.count > 0} onSaved={onChanged} onPerModel={onPerModel} />;
 
   return (

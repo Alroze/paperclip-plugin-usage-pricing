@@ -81,3 +81,8 @@ export function errorText(e: unknown): { code: string; message: string } {
   const m = /\[([a-z_0-9]+)\]\s*([^\n]*)/.exec(raw);
   return m ? { code: m[1]!, message: m[2]! } : { code: (e as { code?: string })?.code ?? 'unexpected', message: 'Something went wrong.' };
 }
+
+/** The host reads an unknown first segment as a company prefix, so plugin page links must carry it. */
+export function pluginPagePath(companyPrefix: string | null | undefined, hash = ''): string {
+  return `${companyPrefix ? `/${companyPrefix}` : ''}/usage-pricing${hash}`;
+}
