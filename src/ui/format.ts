@@ -86,3 +86,13 @@ export function errorText(e: unknown): { code: string; message: string } {
 export function pluginPagePath(companyPrefix: string | null | undefined, hash = ''): string {
   return `${companyPrefix ? `/${companyPrefix}` : ''}/usage-pricing${hash}`;
 }
+
+/**
+ * Some host surfaces (the dashboard widget slot) pass no companyPrefix. Company pages live at
+ * `/:companyPrefix/...`, so the first path segment is the prefix there.
+ */
+export function prefixFromPath(pathname: string | null | undefined): string | null {
+  const first = (pathname ?? '').split('/').filter(Boolean)[0];
+  if (!first || first === 'usage-pricing' || !/^[A-Za-z0-9_-]{1,32}$/.test(first)) return null;
+  return first;
+}

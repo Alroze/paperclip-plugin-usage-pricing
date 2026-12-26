@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- The dashboard widget's Details link opens the plugin page again. The host passes no company prefix to dashboard widgets, so the link now takes it from the current URL.
+
 ## 0.2.1
 
 - Links to the plugin page (dashboard widget, sidebar, settings) no longer end in "Organization not found".

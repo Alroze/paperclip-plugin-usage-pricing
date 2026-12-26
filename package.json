@@ -1,6 +1,6 @@
 {
   "name": "paperclip-plugin-usage-pricing",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Paperclip plugin: price unpriced gateway usage and show what subscription usage would cost at API prices.",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/Alroze/paperclip-plugin-usage-pricing.git" },
