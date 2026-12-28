@@ -5,6 +5,7 @@ import { actions } from './actions.ts';
 import { parseConfig } from './config.ts';
 import type { Host } from './host.ts';
 import { PluginError, errorCode } from './errors.ts';
+import { gatewayLimits } from './limits.ts';
 import { listenersOf } from './net/self-address.ts';
 import { priceUsageJob, syncPricesJob } from './jobs.ts';
 import { inBackground, withScopeRetry } from './scope-retry.ts';
@@ -49,6 +50,7 @@ export function register(ctx: PluginContext, host: Host): void {
   ctx.jobs.register('sync-prices', () => inBackground(() => syncPricesJob(host)));
   ctx.jobs.register('price-usage', () => inBackground(() => priceUsageJob(host)));
   ctx.data.register('overview', (p) => overview(host, companyOf(p), { from: str(p.from), to: str(p.to) }));
+  ctx.data.register('limits', (p) => gatewayLimits(host, companyOf(p)));
   ctx.data.register('setup', (p) => setupView(host, companyOf(p)));
   ctx.data.register('agent', (p) => agentView(host, companyOf(p), String(p.agentId)));
   ctx.data.register('batches', (p) => listBatches(host.db, companyOf(p), 5));

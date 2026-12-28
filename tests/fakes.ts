@@ -122,10 +122,12 @@ export async function fakePaperclip(pg: TestPg): Promise<Fake> {
   return fake;
 }
 
-export interface FakeOmni { origin: string; stop(): Promise<void>; mode: 'ok' | '401' | 'redirect' | 'huge' | 'slow'; models: unknown[]; hits: number }
+export interface FakeOmni { origin: string; stop(): Promise<void>; mode: 'ok' | '401' | 'redirect' | 'huge' | 'slow'; models: unknown[]; hits: number; statusCode: number; statusDoc: unknown }
 export async function fakeOmniRoute(): Promise<FakeOmni> {
   const fake = {
-    mode: 'ok', hits: 0,
+    mode: 'ok', hits: 0, statusCode: 200,
+    statusDoc: { generatedAt: '2026-03-20T11:59:00Z', usage: { daily: { costUsd: 1.5, tokens: { total: 1200 } }, cost: { usedUsd: 12.25, resetAt: '2026-04-01T00:00:00Z', usedPercent: 24.5 }, tokens: { totalTokens: 99000 } },
+      accountQuotas: [{ provider: 'codex', plan: 'prolite', available: true, fetchedAt: '2026-03-20T11:58:00Z', quotas: { weekly: { usedPercentage: 41, resetAt: '2026-03-25T00:00:00Z' } } }] },
     models: [
       { id: 'test/priced', owned_by: 'test', pricing: { input: 2, output: 8, cached: 0.5 } },
       { id: 'test-combo', owned_by: 'combo', pricing: { input: 1, output: 4, cached: 0.1, cache_creation: 1.25 } },
@@ -140,6 +142,7 @@ export async function fakeOmniRoute(): Promise<FakeOmni> {
     if (fake.mode === 'redirect') { res.writeHead(302, { location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
     if (fake.mode === 'huge') return send(res, 200, { data: [], pad: 'x'.repeat(10_000) });
     if (fake.mode === 'slow') return;
+    if (req.url === '/v1/me/status') return send(res, fake.statusCode, fake.statusDoc);
     send(res, 200, { object: 'list', data: fake.models });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));

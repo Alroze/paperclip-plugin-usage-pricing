@@ -1,3 +1,4 @@
+import { LimitsPanel } from './Limits.tsx';
 import { useEffect, useState } from 'react';
 import { usePluginAction, usePluginData, useHostNavigation, type PluginPageProps } from '@paperclipai/plugin-sdk/ui';
 import type { ModelRow, Overview, PriceRow, UnpricedRow } from '../views.ts';
@@ -149,6 +150,7 @@ function PageBody({ companyId }: { companyId: string }) {
               {canManage && <div><Btn disabled={busy} onClick={() => act(() => download({ companyId }))}>Try again</Btn></div>}
             </Banner>
           ))}
+          {s.omniroute.url && !s.omniroute.problem && <LimitsPanel companyId={companyId} />}
           {!canManage && <p className="hint">Read only. An owner or admin of this company can add, reverse and change settings.</p>}
 
           {nothing ? <div className="card"><p>No agent usage in this period.</p><div><Btn onClick={() => setPeriod(period === 'month' ? 'last-month' : 'month')}>Change period</Btn></div></div> : (

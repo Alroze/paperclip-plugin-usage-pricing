@@ -12,7 +12,7 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 export type Target = 'omniroute' | 'paperclip';
 const ALLOWED: Record<Target, [string, RegExp][]> = {
-  omniroute: [['GET', /^\/v1\/models$/]],
+  omniroute: [['GET', /^\/v1\/models$/], ['GET', /^\/v1\/me\/status$/]],
   paperclip: [
     ['GET', /^\/api\/health$/],
     ['POST', new RegExp(`^/api/companies/${UUID}/accounting/events/${UUID}/adjustments$`, 'i')],

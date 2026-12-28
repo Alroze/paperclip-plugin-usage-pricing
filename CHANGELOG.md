@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- New card on the page: gateway spend and subscription quotas as OmniRoute reports them (from its status endpoint, using the saved gateway key), next to this plugin's own list-price estimate. Shows the age of the reading and keeps the last good one if the gateway is unreachable. Nothing about pricing or recording changed.
+
 ## 0.2.2
 
 - The dashboard widget's Details link opens the plugin page again. The host passes no company prefix to dashboard widgets, so the link now takes it from the current URL.
