@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { parseConfig } from '../src/config.ts';
 import { absorb, freshState, loadCollector, managementAuth, pollCallLogs, type Fetchers } from '../src/combo/collect.ts';
 import { addRow, bucketOf, bucketUnits, catalogRate, distribute, effectiveRate, hourCoverage, hourKey, hourStart, HOUR_MS, rateFromAnalytics, rowNumerator, numeratorToUnits, type Hours, type Rate } from '../src/combo/calc.ts';
-import { loadRecon, reconcileCombos, versionFor } from '../src/combo/reconcile.ts';
+import { holeMs, loadRecon, reconcileCombos, versionFor } from '../src/combo/reconcile.ts';
 import { comboView } from '../src/combo/view.ts';
 import { actions } from '../src/actions.ts';
 import { collectCombosJob } from '../src/jobs.ts';
@@ -387,6 +387,40 @@ describe('collect and reconcile', { skip }, () => {
     assert.ok(Math.abs(Number(BigInt(rec.cross!.analyticsUnits) - BigInt(rec.cross!.collectorUnits))) <= Number(key) / 50);
     const v = await comboView(host, COMPANY) as { hours: { analyticsCents: string | null }[] };
     assert.ok(v.hours[0]!.analyticsCents);
+  });
+
+  test('a short hole in the log is tolerated only when the analytics agree; a long or disagreeing one stays incomplete', async () => {
+    await collected();
+    const ids = (await seedEvents()).map((e) => e.eventId);
+    const { key } = await totals();
+    const analyticsFor = (units: bigint) => parseAnalytics({ summary: { totalCost: 1 }, byModel: [], byApiKey: [{ apiKeyName: 'paperclip-app', requests: 1, cost: Number(units) / 1e9 }] });
+    const s = await loadCollector(host, COMPANY);
+    const { setState } = await import('../src/store/db.ts');
+    const at = (hhmmss: string) => Date.parse(`2026-12-29T${hhmmss}Z`);
+    s.gaps = [[at('00:40:00'), at('00:41:06')]];
+    await setState(host.db, COMPANY, 'combo:collector', s, new Date().toISOString());
+    const far = await reconcileCombos(host, COMPANY, { logs: async () => rows, analytics: async () => analyticsFor(key * 2n) });
+    assert.equal(far.adjusted, 0);
+    assert.equal((await loadRecon(host, COMPANY))[`${HOUR}|${COMBO}`]!.reason, 'gap');
+    assert.equal(await sumCost(ids), 0n);
+    s.gaps = [[at('00:10:00'), at('00:20:00')]];
+    await setState(host.db, COMPANY, 'combo:collector', s, new Date().toISOString());
+    assert.equal((await reconcileCombos(host, COMPANY, { logs: async () => rows, analytics: async () => analyticsFor(key) })).adjusted, 0, 'ten minutes of hole is too long');
+    s.gaps = [[at('00:40:00'), at('00:41:06')]];
+    await setState(host.db, COMPANY, 'combo:collector', s, new Date().toISOString());
+    const ok = await reconcileCombos(host, COMPANY, { logs: async () => rows, analytics: async () => analyticsFor(key + key / 100n) });
+    assert.equal(ok.adjusted, 3);
+    assert.equal((await loadRecon(host, COMPANY))[`${HOUR}|${COMBO}`]!.status, 'adjusted');
+    assert.equal(await sumCost(ids), bucketUnits((await totals()).b));
+    const sent = paper.requests.filter((q) => q.url.endsWith('/adjustments')).map((q) => JSON.parse(q.body));
+    for (const body of sent) assert.match(body.pricing.evidence, /hole of 66 s/);
+  });
+
+  test('holeMs counts only the part of a hole inside the hour', () => {
+    const at = (t: string) => Date.parse(`2026-12-29T${t}Z`);
+    assert.equal(holeMs([[at('11:55:02'), at('11:56:08')], [at('12:00:06'), at('12:00:18')]], '2026-12-29T12'), 12_000);
+    assert.equal(holeMs([[at('11:59:30'), at('12:00:30')]], '2026-12-29T12'), 30_000);
+    assert.equal(holeMs([], '2026-12-29T12'), 0);
   });
 
   test('a refused Paperclip key stops the run and is recorded', async () => {

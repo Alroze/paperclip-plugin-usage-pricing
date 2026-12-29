@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+- Hours with a short hole in OmniRoute's request log are reconciled again. A burst of requests between two polls filled the 200-row log page, which marked the whole hour "incomplete" (11:00 and 12:00 on 29 Dec stayed at the combo's list price, which overstates cost because most requests are served by a cheaper upstream model). Such an hour is now corrected when the holes total at most 5 minutes and the key total agrees with OmniRoute's own analytics to within 5%; the evidence text on each adjustment says so. Longer holes, or a total that disagrees, stay incomplete.
+- The request log is read every 2 minutes (was 5), so fewer holes occur.
+- No new plugin capabilities and no new gateway requests.
+
 ## 0.4.0
 
 - Combo reconciliation. OmniRoute combos such as `paperclip-agents-secure` were priced here at the combo's list price, but OmniRoute routes each request to a cheaper or dearer upstream model, so Paperclip overstated the cost. With an optional OmniRoute management key (a company secret, chosen on the page) the plugin now reads OmniRoute's own request log every 5 minutes, prices each request at what OmniRoute charges for the upstream model that served it, and keeps hourly totals per key and combo. Each hour (once closed, and only if the whole hour was seen) it corrects the combo's events in Paperclip to what OmniRoute charged, spread over the hour's events by tokens (input + 0.1 cached + 8 output), through the existing adjustments endpoint. Events still Unpriced are priced the same way. Reruns never apply an adjustment twice.

@@ -21,7 +21,7 @@ export const priceUsageJob = (host: Host) => forEachCompany(host, 'price usage',
   await drain(host, c, { max: TICK_MAX, deadlineMs: TICK_DEADLINE_MS });
 });
 
-/** Every 5 minutes: read OmniRoute's request log into hourly totals. Does nothing without a management key. */
+/** Every 2 minutes: read OmniRoute's request log into hourly totals. Does nothing without a management key. */
 export const collectCombosJob = (host: Host) => forEachCompany(host, 'combo log poll', async (c) => { await pollCallLogs(host, c); });
 /** Hourly: correct combo events of closed hours to what OmniRoute charged. */
 export const reconcileCombosJob = (host: Host) => forEachCompany(host, 'combo reconcile', async (c) => { await pollCallLogs(host, c); await reconcileCombos(host, c); });

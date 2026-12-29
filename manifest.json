@@ -1,7 +1,7 @@
 {
   "id": "mzaferyahsi.usage-pricing",
   "apiVersion": 1,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "displayName": "Usage pricing",
   "description": "Prices unpriced gateway usage and shows what subscription usage would cost at API prices. Adds costs to Paperclip only after you preview and confirm.",
   "author": "mzaferyahsi",
@@ -31,7 +31,7 @@
   "jobs": [
     { "jobKey": "sync-prices", "displayName": "Download list prices", "description": "Fetches list prices from LiteLLM and OmniRoute.", "schedule": "17 3 * * *" },
     { "jobKey": "price-usage", "displayName": "Price usage", "description": "Prices settled usage and, only if automatic recording is on, records it.", "schedule": "*/15 * * * *" },
-    { "jobKey": "collect-combo-logs", "displayName": "Collect combo request log", "description": "Reads OmniRoute's recent request log and totals what each combo was charged, per hour.", "schedule": "*/5 * * * *" },
+    { "jobKey": "collect-combo-logs", "displayName": "Collect combo request log", "description": "Reads OmniRoute's recent request log and totals what each combo was charged, per hour.", "schedule": "*/2 * * * *" },
     { "jobKey": "reconcile-combos", "displayName": "Reconcile combo costs", "description": "For closed hours, corrects the cost of combo models to what OmniRoute charged.", "schedule": "7 * * * *" }
   ],
   "instanceConfigSchema": {

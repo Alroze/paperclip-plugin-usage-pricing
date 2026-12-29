@@ -59,7 +59,7 @@ export function ComboPanel({ companyId }: { companyId: string }) {
       <div className="row spread"><h3>Combo reconciliation</h3><span className="hint">{v.lastOk ? `Log read ${age(sinceMs(v.lastOk))}` : 'Log not read yet'}{v.lastPoll && v.lastPoll !== v.lastOk ? `, last try ${age(sinceMs(v.lastPoll))}` : ''}</span></div>
       {v.error && <Banner tone="warn"><span>{v.error.message}</span>{canManage && v.error.code !== 'secret_unavailable' && <div><LinkBtn onClick={() => setChanging(true)}>Choose the key again</LinkBtn></div>}</Banner>}
       {v.state === 'stale' && !v.error && <p className="hint">The request log has not been read for a while.</p>}
-      {v.state === 'waiting' && !v.error && <p className="hint">Waiting for the first reading of the request log (every 5 minutes).</p>}
+      {v.state === 'waiting' && !v.error && <p className="hint">Waiting for the first reading of the request log (every 2 minutes).</p>}
       {v.combos.length > 0 && (
         <div className="scroll"><table>
           <caption className="hint" style={{ textAlign: 'left' }}>Today (UTC), requests made with the key "{v.apiKey}"</caption>

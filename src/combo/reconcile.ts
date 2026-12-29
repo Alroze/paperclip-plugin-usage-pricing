@@ -20,6 +20,9 @@ const DEADLINE_MS = 4 * 60_000;
 /** An hour whose key total differs from OmniRoute's analytics by more than this is not adjusted. */
 export const CROSS_ABS_UNITS = 5n * 10_000_000n; // 5 cents
 export const CROSS_PCT = 15n;
+/** An hour with a short hole in the request log is still adjusted when the key total is this close to OmniRoute's analytics. */
+export const GAP_CROSS_PCT = 5n;
+export const GAP_MAX_MS = 5 * 60_000;
 
 export type HourStatus = 'reconciled' | 'adjusted' | 'partial' | 'incomplete' | 'no_log' | 'no_events' | 'unpriced_model' | 'mismatch' | 'rejected';
 export interface Cross { analyticsUnits: string; collectorUnits: string }
@@ -47,10 +50,10 @@ const usd = (units: bigint) => `$${(Number(units) / 1e9).toFixed(4)}`;
 export interface AdjustmentPlan { eventId: string; expected: string; corrected: string; body: Record<string, unknown> }
 
 /** Spreads `actual` over the events; returns only the events whose cost would change. */
-export function planAdjustments(events: UsageEvent[], actual: bigint, hour: string, combo: string, b: Bucket): AdjustmentPlan[] {
+export function planAdjustments(events: UsageEvent[], actual: bigint, hour: string, combo: string, b: Bucket, gapNote = ''): AdjustmentPlan[] {
   const weights = events.map((e) => { const t = tokensOf(e); return eventWeight({ input: t.input, cached: t.cached, output: t.output }); });
   const parts = distribute(actual, weights);
-  const evidence = `OmniRoute request log, combo ${combo}, hour ${hour}:00Z: ${b.requests} requests, OmniRoute charged ${usd(actual)}, spread over ${events.length} events by tokens (input + 0.1 cached + 8 output). Upstream mix: ${mixText(b)}. Not an invoice.`.slice(0, 1000);
+  const evidence = `OmniRoute request log, combo ${combo}, hour ${hour}:00Z: ${b.requests} requests, OmniRoute charged ${usd(actual)}, spread over ${events.length} events by tokens (input + 0.1 cached + 8 output). Upstream mix: ${mixText(b)}.${gapNote} Not an invoice.`.slice(0, 1000);
   const out: AdjustmentPlan[] = [];
   events.forEach((e, i) => {
     const corrected = unitsToCents(parts[i]!);
@@ -84,6 +87,12 @@ async function send(host: Host, company: string, auth: PaperclipAuth, p: Adjustm
   }
   if (res.status >= 500) return 'retry';
   return 'skipped';
+}
+
+/** Milliseconds of the hour that fall inside a recorded hole of the request log. */
+export function holeMs(gaps: [number, number][], hour: string): number {
+  const from = hourStart(hour), to = from + HOUR_MS;
+  return gaps.reduce((t, [a, b]) => t + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0);
 }
 
 export interface ReconcileResult { hours: number; adjusted: number; skipped: number; error?: string }
@@ -141,14 +150,26 @@ async function reconcileHour(x: HourCtx): Promise<HourRecord | null> {
   const events = (await loadEvents(host.db, x.company, { from: new Date(hourStart(hour)).toISOString(), to: new Date(hourStart(hour) + HOUR_MS).toISOString() })).filter((e) => e.model === combo);
   if (!events.length && !b) return null;
   const cov = hourCoverage(s, hour);
-  if (!cov.complete) return { ...base, status: 'incomplete', reason: cov.reason };
+  const holes = cov.complete ? 0 : holeMs(s.gaps, hour);
+  // A short hole (a burst filled the log page between two polls) is tolerated when OmniRoute's own analytics agree.
+  const tolerated = !cov.complete && cov.reason === 'gap' && holes <= GAP_MAX_MS;
+  if (!cov.complete && !tolerated) return { ...base, status: 'incomplete', reason: cov.reason };
   if (!b) return { ...base, status: 'no_log', reason: 'no_requests_for_combo' };
   if (b.unpriced > 0) return { ...base, status: 'unpriced_model', reason: `${b.unpriced}_requests_without_price` };
   const current = events.reduce((a, e) => a + centsToUnits(e.costCents), 0n);
   const before = x.prev?.beforeUnits ?? current.toString();
   if (!events.length) return { ...base, status: 'no_events', events: 0 };
   const actual = bucketUnits(b);
-  const plan = planAdjustments(events, actual, hour, combo, b);
+  let gapNote = '';
+  if (tolerated) {
+    const c = await crossCheck(x, hour);
+    if (!c) return { ...base, status: 'incomplete', reason: 'gap' };
+    const a = BigInt(c.analyticsUnits), m = BigInt(c.collectorUnits);
+    const d = a > m ? a - m : m - a;
+    if (d * 100n > a * GAP_CROSS_PCT) return { ...base, cross: c, status: 'incomplete', reason: 'gap' };
+    gapNote = ` The log had a hole of ${Math.round(holes / 1000)} s this hour; the total is within ${GAP_CROSS_PCT}% of OmniRoute analytics.`;
+  }
+  const plan = planAdjustments(events, actual, hour, combo, b, gapNote);
   const done = { ...base, events: events.length, beforeUnits: before, afterUnits: current.toString() };
   if (!plan.length) return { ...done, status: 'reconciled', afterUnits: current.toString() };
 
