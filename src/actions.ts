@@ -11,6 +11,8 @@ import { centsToUnits, shiftToCents } from './pricing/money.ts';
 import type { BlendTarget, Kind, Override, Rates, RouteRule } from './pricing/types.ts';
 import { loadSettings, patchSettings, type Settings } from './settings.ts';
 import { omnirouteKey, saveSnapshot, syncPrices, syncStatus } from './sync.ts';
+import { pollCallLogs } from './combo/collect.ts';
+import { reconcileCombos } from './combo/reconcile.ts';
 import { fetchOmniRoute } from './sources/omniroute.ts';
 import { clearState, deleteOverrides, deleteRule, insertOverride, listBatches, loadFees, saveFee, saveRule, setState } from './store/db.ts';
 
@@ -141,6 +143,14 @@ export function actions(host: Host): Record<string, (params: P, actor: Actor) =>
       await setState(host.db, company, 'sync:omniroute', { lastAttempt: at, lastSuccess: at, errorCode: null, errorMessage: null, models: entries.length, priced }, at);
       return { models: entries.length, priced };
     }),
+
+    // Reads the request log now and reconciles every closed hour that is complete. Runs in the background.
+    'combo.reconcile': admin(async (company) => {
+      host.background(async () => { await pollCallLogs(host, company); await reconcileCombos(host, company); });
+      return { started: true };
+    }),
+    // Forgets the last reading of the request log and the reconciliation record. Adjustments already made stay in Paperclip.
+    'combo.disconnect': admin(async (company) => { for (const key of ['combo:collector', 'combo:recon', 'combo:rates']) await clearState(host.db, company, key); return {}; }),
 
     'rule.save': admin(async (company, p, user) => {
       const rule: RouteRule = {

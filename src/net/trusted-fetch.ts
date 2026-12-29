@@ -1,5 +1,5 @@
 // The only module that calls fetch in the worker. It bypasses the host's SSRF guard on purpose (Paperclip and OmniRoute
-// are often on private or loopback addresses), so it is narrow: two origins, a fixed list of paths, no redirects,
+// are often on private or loopback addresses), so it is narrow: two origins, a fixed list of paths and query shapes, no redirects,
 // a timeout, a size cap, and nothing is logged.
 import { PluginError } from '../errors.ts';
 import { isLoopbackHost, isPrivateIp } from './address.ts';
@@ -12,7 +12,12 @@ const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 export type Target = 'omniroute' | 'paperclip';
 const ALLOWED: Record<Target, [string, RegExp][]> = {
-  omniroute: [['GET', /^\/v1\/models$/], ['GET', /^\/v1\/me\/status$/]],
+  omniroute: [
+    ['GET', /^\/v1\/models$/], ['GET', /^\/v1\/me\/status$/],
+    // management endpoints (the management token): the request log and usage analytics, nothing else under /api
+    ['GET', /^\/api\/usage\/call-logs\?limit=\d{1,4}$/],
+    ['GET', /^\/api\/usage\/analytics\?startDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ&endDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/],
+  ],
   paperclip: [
     ['GET', /^\/api\/health$/],
     ['POST', new RegExp(`^/api/companies/${UUID}/accounting/events/${UUID}/adjustments$`, 'i')],

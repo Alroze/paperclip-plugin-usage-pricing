@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Combo reconciliation. OmniRoute combos such as `paperclip-agents-secure` were priced here at the combo's list price, but OmniRoute routes each request to a cheaper or dearer upstream model, so Paperclip overstated the cost. With an optional OmniRoute management key (a company secret, chosen on the page) the plugin now reads OmniRoute's own request log every 5 minutes, prices each request at what OmniRoute charges for the upstream model that served it, and keeps hourly totals per key and combo. Each hour (once closed, and only if the whole hour was seen) it corrects the combo's events in Paperclip to what OmniRoute charged, spread over the hour's events by tokens (input + 0.1 cached + 8 output), through the existing adjustments endpoint. Events still Unpriced are priced the same way. Reruns never apply an adjustment twice.
+- Upstream model prices come from the OmniRoute price list already synced; a model it does not list uses an effective rate from OmniRoute's analytics for the last 24 hours. An hour whose total disagrees with OmniRoute's analytics by more than 15% is not changed.
+- New "Combo reconciliation" card: log reading time, per combo today (requests, what OmniRoute charged, what Paperclip recorded, correction so far, upstream model mix), hours that were not seen completely, and a clear message when the key is missing or refused.
+- New settings: `omnirouteManagementKey` (secret reference), `omnirouteManagementKeyOrigin`, `reconcileCombos` (default paperclip-agents-secure, paperclip-agents-unsecure), `reconcileApiKey` (default paperclip-app). New jobs: `collect-combo-logs` (every 5 minutes) and `reconcile-combos` (hourly). Only `GET /api/usage/call-logs?limit=N` and `GET /api/usage/analytics?startDate&endDate` were added to the allowed gateway requests. No new plugin capabilities.
+
 ## 0.3.0
 
 - New card on the page: gateway spend and subscription quotas as OmniRoute reports them (from its status endpoint, using the saved gateway key), next to this plugin's own list-price estimate. Shows the age of the reading and keeps the last good one if the gateway is unreachable. Nothing about pricing or recording changed.

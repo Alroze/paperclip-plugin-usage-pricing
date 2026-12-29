@@ -297,6 +297,20 @@ export async function disconnectGateway(call: Call, forget: (params: Json) => Pr
   if (old) await removeOwnSecret(call, companyId, old).catch(() => {});
 }
 
+// ---- OmniRoute management key (optional, for combo cost reconciliation) ----
+
+/** Saves a reference to an existing company secret. The key's value never passes through this page. */
+export async function saveManagementKey(call: Call, companyId: string, origin: string, secretId: string): Promise<void> {
+  await requireInstanceAdmin(call);
+  await mergeConfig(call, companyId, { omnirouteManagementKey: ref(secretId), omnirouteManagementKeyOrigin: origin }).catch((e) => {
+    throw new SetupError(signedOut(e) ? SESSION_ENDED : `The plugin settings could not be saved: ${why(e)}.`);
+  });
+}
+export async function clearManagementKey(call: Call, forget: (params: Json) => Promise<unknown>, companyId: string): Promise<void> {
+  await mergeConfig(call, companyId, { omnirouteManagementKey: undefined, omnirouteManagementKeyOrigin: undefined });
+  await forget({ companyId });
+}
+
 // ---- subscription fees ----
 
 export interface SubscriptionReport { accounts?: { provider: string; price?: { status?: string; monthlyCents?: string | number | null; currency?: string | null } }[] }

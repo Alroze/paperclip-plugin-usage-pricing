@@ -1,7 +1,7 @@
 {
   "id": "mzaferyahsi.usage-pricing",
   "apiVersion": 1,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "displayName": "Usage pricing",
   "description": "Prices unpriced gateway usage and shows what subscription usage would cost at API prices. Adds costs to Paperclip only after you preview and confirm.",
   "author": "mzaferyahsi",
@@ -30,7 +30,9 @@
   },
   "jobs": [
     { "jobKey": "sync-prices", "displayName": "Download list prices", "description": "Fetches list prices from LiteLLM and OmniRoute.", "schedule": "17 3 * * *" },
-    { "jobKey": "price-usage", "displayName": "Price usage", "description": "Prices settled usage and, only if automatic recording is on, records it.", "schedule": "*/15 * * * *" }
+    { "jobKey": "price-usage", "displayName": "Price usage", "description": "Prices settled usage and, only if automatic recording is on, records it.", "schedule": "*/15 * * * *" },
+    { "jobKey": "collect-combo-logs", "displayName": "Collect combo request log", "description": "Reads OmniRoute's recent request log and totals what each combo was charged, per hour.", "schedule": "*/5 * * * *" },
+    { "jobKey": "reconcile-combos", "displayName": "Reconcile combo costs", "description": "For closed hours, corrects the cost of combo models to what OmniRoute charged.", "schedule": "7 * * * *" }
   ],
   "instanceConfigSchema": {
     "type": "object",
@@ -39,6 +41,10 @@
       "omnirouteUrl": { "type": "string", "title": "OmniRoute address", "description": "Set by the Usage pricing page in company settings. No need to fill this in by hand." },
       "omnirouteKey": { "type": "string", "title": "OmniRoute API key (secret reference)", "description": "Set by the company settings page when you connect the gateway.", "format": "secret-ref" },
       "omnirouteKeyOrigin": { "type": "string", "title": "Address the OmniRoute key was chosen for", "description": "Keeps the key from being sent to another address. Set automatically." },
+      "omnirouteManagementKey": { "type": "string", "title": "OmniRoute management key (secret reference)", "description": "Optional. Needed only to reconcile the cost of combo models with what OmniRoute charged. Choose a saved company secret; never paste the key here.", "format": "secret-ref" },
+      "omnirouteManagementKeyOrigin": { "type": "string", "title": "Address the OmniRoute management key was chosen for", "description": "Keeps the key from being sent to another address. Set automatically." },
+      "reconcileCombos": { "type": "array", "title": "Combo models to reconcile", "description": "Models whose recorded cost is corrected from OmniRoute's request log. Default: paperclip-agents-secure and paperclip-agents-unsecure.", "items": { "type": "string" }, "maxItems": 20 },
+      "reconcileApiKey": { "type": "string", "title": "OmniRoute key name used by Paperclip agents", "description": "Only requests made with this key are counted. Default: paperclip-app." },
       "paperclipUrl": { "type": "string", "title": "Paperclip address as seen by the server", "description": "Leave empty. The plugin finds the server itself." },
       "paperclipKey": { "type": "string", "title": "Paperclip board API key (secret reference)", "description": "Set by the company settings page when it creates the access key.", "format": "secret-ref" },
       "paperclipKeyOrigin": { "type": "string", "title": "Address the Paperclip key was chosen for", "description": "Set automatically." },

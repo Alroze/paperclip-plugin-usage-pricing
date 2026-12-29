@@ -281,3 +281,10 @@ export async function runStatus(db: Db, company: string, runId: string): Promise
   const [r] = await db.query<Row>('select r.status from public.heartbeat_runs r where r.company_id = $1 and r.id = $2', [company, runId]);
   return r?.status ?? null;
 }
+
+/** The newest complete price list of one source, whole (the combo reconciliation matches upstream ids itself). */
+export async function latestCatalog(db: Db, company: string, source: SourceId): Promise<Map<string, PriceEntry>> {
+  const rows = await db.query<Row>(`select e.model_key, e.input::text as input, e.cache_read::text as cache_read, e.cache_write_5m::text as cache_write_5m, e.cache_write_1h::text as cache_write_1h, e.output::text as output, e.flags
+    from ${db.namespace}.price_entries e where e.company_id = $1 and e.snapshot_id = (select s.id from ${db.namespace}.price_snapshots s where s.company_id = $1 and s.source = $2 and s.complete order by s.effective_from desc, s.id desc limit 1)`, [company, source]);
+  return new Map(rows.map((r) => [r.model_key, { modelKey: r.model_key, input: r.input, cacheRead: r.cache_read, cacheWrite5m: r.cache_write_5m, cacheWrite1h: r.cache_write_1h, output: r.output, flags: r.flags ?? {} }]));
+}

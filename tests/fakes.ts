@@ -13,8 +13,8 @@ export const NS = 'plugin_usage_pricing_ae562c4740';
 export const COMPANY = '11111111-1111-4111-8111-111111111111';
 export const OTHER = '22222222-2222-4222-8222-222222222222';
 export const AGENT = 'aaaaaaaa-0000-4000-8000-000000000001';
-export const SECRET = { paperclip: 'bbbbbbbb-0000-4000-8000-000000000001', omniroute: 'bbbbbbbb-0000-4000-8000-000000000002' };
-export const TOKEN = { paperclip: 'fake-board-token-9f31', omniroute: 'fake-omni-token-5c02' };
+export const SECRET = { paperclip: 'bbbbbbbb-0000-4000-8000-000000000001', omniroute: 'bbbbbbbb-0000-4000-8000-000000000002', management: 'bbbbbbbb-0000-4000-8000-000000000003' };
+export const TOKEN = { paperclip: 'fake-board-token-9f31', omniroute: 'fake-omni-token-5c02', management: 'fake-mgmt-token-77ab' };
 export const NOW = Date.parse('2026-03-20T12:00:00Z');
 
 // Every statement is also checked by the real host's SQL guard when a Paperclip install is present.
@@ -122,10 +122,10 @@ export async function fakePaperclip(pg: TestPg): Promise<Fake> {
   return fake;
 }
 
-export interface FakeOmni { origin: string; stop(): Promise<void>; mode: 'ok' | '401' | 'redirect' | 'huge' | 'slow'; models: unknown[]; hits: number; statusCode: number; statusDoc: unknown }
+export interface FakeOmni { origin: string; stop(): Promise<void>; mode: 'ok' | '401' | 'redirect' | 'huge' | 'slow'; models: unknown[]; hits: number; statusCode: number; statusDoc: unknown; callLogs: unknown; analytics: unknown; usageUrls: string[] }
 export async function fakeOmniRoute(): Promise<FakeOmni> {
   const fake = {
-    mode: 'ok', hits: 0, statusCode: 200,
+    mode: 'ok', hits: 0, statusCode: 200, callLogs: [], analytics: {}, usageUrls: [],
     statusDoc: { generatedAt: '2026-03-20T11:59:00Z', usage: { daily: { costUsd: 1.5, tokens: { total: 1200 } }, cost: { usedUsd: 12.25, resetAt: '2026-04-01T00:00:00Z', usedPercent: 24.5 }, tokens: { totalTokens: 99000 } },
       accountQuotas: [{ provider: 'codex', plan: 'prolite', available: true, fetchedAt: '2026-03-20T11:58:00Z', quotas: { weekly: { usedPercentage: 41, resetAt: '2026-03-25T00:00:00Z' } } }] },
     models: [
@@ -138,6 +138,12 @@ export async function fakeOmniRoute(): Promise<FakeOmni> {
   } as unknown as FakeOmni;
   const server = createServer((req, res) => {
     fake.hits++;
+    if (req.url!.startsWith('/api/usage/')) {
+      // management endpoints: only the management token, the client key is refused like the real gateway does
+      if (req.headers.authorization !== `Bearer ${TOKEN.management}`) return send(res, 403, { error: 'forbidden' });
+      fake.usageUrls.push(req.url!);
+      return send(res, 200, req.url!.startsWith('/api/usage/call-logs') ? fake.callLogs : fake.analytics);
+    }
     if (req.headers.authorization !== `Bearer ${TOKEN.omniroute}` || fake.mode === '401') return send(res, 401, {});
     if (fake.mode === 'redirect') { res.writeHead(302, { location: 'http://127.0.0.1:1/elsewhere' }); return res.end(); }
     if (fake.mode === 'huge') return send(res, 200, { data: [], pad: 'x'.repeat(10_000) });
@@ -167,7 +173,7 @@ export function testHost(pg: TestPg, raw: Record<string, unknown> = {}, litellm:
   };
   const h: TestHost = {
     raw, logs, activities, clock, sleeps, sockets: [],
-    secrets: { [SECRET.paperclip]: TOKEN.paperclip, [SECRET.omniroute]: TOKEN.omniroute },
+    secrets: { [SECRET.paperclip]: TOKEN.paperclip, [SECRET.omniroute]: TOKEN.omniroute, [SECRET.management]: TOKEN.management },
     memberList: [
       { principalType: 'user', principalId: 'owner-user', status: 'active', membershipRole: 'owner' },
       { principalType: 'user', principalId: 'viewer-user', status: 'active', membershipRole: 'viewer' },
@@ -198,6 +204,8 @@ export const fullConfig = (paperclip: string, omni?: string) => ({
   paperclipUrl: paperclip, paperclipKeyOrigin: paperclip, paperclipKey: { type: 'secret_ref', secretId: SECRET.paperclip },
   ...(omni ? { omnirouteUrl: omni, omnirouteKeyOrigin: omni, omnirouteKey: { type: 'secret_ref', secretId: SECRET.omniroute } } : {}),
 });
+
+export const withManagementKey = (raw: Record<string, unknown>, omni: string) => ({ ...raw, omnirouteUrl: omni, omnirouteKeyOrigin: omni, omnirouteManagementKey: { type: 'secret_ref', secretId: SECRET.management }, omnirouteManagementKeyOrigin: omni });
 
 export const LITELLM = {
   sample_spec: {},
