@@ -3,6 +3,7 @@ import { errorCode } from './errors.ts';
 import { autoRecord, drain, TICK_DEADLINE_MS, TICK_MAX } from './ledger/recorder.ts';
 import { pollCallLogs } from './combo/collect.ts';
 import { reconcileCombos } from './combo/reconcile.ts';
+import { orcaSync } from './orca/sync.ts';
 import { syncPrices } from './sync.ts';
 import { knownCompanies } from './store/db.ts';
 
@@ -19,6 +20,7 @@ export const priceUsageJob = (host: Host) => forEachCompany(host, 'price usage',
   await drain(host, c, { max: TICK_MAX, deadlineMs: TICK_DEADLINE_MS });
   await autoRecord(host, c);
   await drain(host, c, { max: TICK_MAX, deadlineMs: TICK_DEADLINE_MS });
+  await orcaSync(host, c);
 });
 
 /** Every 2 minutes: read OmniRoute's request log into hourly totals. Does nothing without a management key. */

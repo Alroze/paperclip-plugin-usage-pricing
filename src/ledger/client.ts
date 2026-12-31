@@ -105,8 +105,8 @@ export async function paperclipAuth(host: Host, company: string): Promise<Paperc
 }
 
 /** One request. After a connection failure the address is detected once more, because the server may have moved. */
-export async function paperclipRequest(host: Host, company: string, auth: PaperclipAuth, method: 'GET' | 'POST', path: string, body?: string): Promise<TrustedResponse> {
-  const send = (a: Address) => trustedFetch('paperclip', a.origin, method, path, auth.token, body, { own: a.own });
+export async function paperclipRequest(host: Host, company: string, auth: PaperclipAuth, method: 'GET' | 'POST', path: string, body?: string, options: { timeoutMs?: number } = {}): Promise<TrustedResponse> {
+  const send = (a: Address) => trustedFetch('paperclip', a.origin, method, path, auth.token, body, { own: a.own, ...options });
   try {
     return await send(auth.address);
   } catch (e) {

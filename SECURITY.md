@@ -11,6 +11,8 @@
 - no credentials, path, query or fragment in an address; no redirects; a 15 second timeout; a 20 MB response cap
 - no logging of headers, tokens or bodies; failures become error codes
 
+The Paperclip paths include, for Orca worker usage, `POST /api/companies/{id}/cost-events` and the Orca bridge plugin's `GET /usage/workers` and `POST /usage`, all with the board key. From the gateway's request log only ids, times, model and combo names and token counts of `orca-*` requests are stored.
+
 A gateway key is used only for the address it was chosen for. The LiteLLM price list is downloaded through the host's guarded `ctx.http.fetch`.
 
 ### Finding the Paperclip server

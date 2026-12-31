@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- **Orca worker usage.** Orca workers' spend now appears in Paperclip. Every 15 minutes the plugin asks the Orca bridge plugin (0.17.0 or later) which workers ran, prices what they used, reports it back for the Orca pages, and, when automatic recording is on, adds one cost event per worker, model and closed hour, under the launching agent, the task and its project. These count toward budgets.
+- Workers on `orca-*` combos are measured from OmniRoute's request log (the same poll as combo reconciliation, so the management key is required). A request goes to the worker of that combo running at its time; several at once share it evenly and are marked estimated. Requests no worker can have made are shown on the Orca page and not recorded. Shared combos (for example `nvidia-free`) are not attributed, because Paperclip runs use them too.
+- Claude workers are priced at list price from their Claude Code transcripts and recorded as subscription usage (not billed); "pause notional" holds them back. Codex workers are priced from their session files.
+- Only hours from the first run of this version on are recorded; earlier usage is shown, never back-dated into budgets. Recording is idempotent: each request body is saved before it is sent, under a fixed key per worker, hour and model.
+- Migration 002 adds `orca_requests` and `orca_costs` (additive). New allowed requests: `POST /api/companies/{id}/cost-events` and the Orca bridge's `GET /usage/workers` and `POST /usage`. No new plugin capabilities.
+
 ## 0.4.1
 
 - Hours with a short hole in OmniRoute's request log are reconciled again. A burst of requests between two polls filled the 200-row log page, which marked the whole hour "incomplete" (11:00 and 12:00 on 29 Dec stayed at the combo's list price, which overstates cost because most requests are served by a cheaper upstream model). Such an hour is now corrected when the holes total at most 5 minutes and the key total agrees with OmniRoute's own analytics to within 5%; the evidence text on each adjustment says so. Longer holes, or a total that disagrees, stay incomplete.

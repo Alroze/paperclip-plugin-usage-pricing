@@ -14,6 +14,8 @@ export type Classification =
 
 export function classify(e: UsageEvent): Classification {
   const hasCost = compareCents(e.costCents, '0') !== 0;
+  // Orca worker events are written by this plugin with their cost, which is zero for a free model.
+  if (!hasCost && e.provenanceVersion?.startsWith(PROVENANCE_PREFIX) && e.provenanceVersion.includes(':orca:')) return { type: 'ours', kind: e.provenanceVersion.startsWith(`${PROVENANCE_PREFIX}billed`) ? 'billed' : 'notional' };
   if (hasCost && e.provenanceVersion?.startsWith(PROVENANCE_PREFIX)) return { type: 'ours', kind: e.provenanceVersion.startsWith(`${PROVENANCE_PREFIX}billed`) ? 'billed' : 'notional' };
   if (e.billingType === 'subscription_overage') return { type: 'overage' };
   if (hasCost) return { type: 'billed_elsewhere' };

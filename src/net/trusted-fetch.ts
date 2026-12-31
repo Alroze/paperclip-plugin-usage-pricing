@@ -22,6 +22,10 @@ const ALLOWED: Record<Target, [string, RegExp][]> = {
     ['GET', /^\/api\/health$/],
     ['POST', new RegExp(`^/api/companies/${UUID}/accounting/events/${UUID}/adjustments$`, 'i')],
     ['GET', new RegExp(`^/api/companies/${UUID}/budgets/overview$`, 'i')],
+    // Orca worker usage: cost events for it, and the two routes of the Orca bridge plugin.
+    ['POST', new RegExp(`^/api/companies/${UUID}/cost-events$`, 'i')],
+    ['GET', new RegExp(`^/api/plugins/mzaferyahsi\\.orca/api/usage/workers\\?companyId=${UUID}&since=\\d{4}-\\d\\d-\\d\\dT\\d\\d:00:00Z$`, 'i')],
+    ['POST', /^\/api\/plugins\/mzaferyahsi\.orca\/api\/usage$/],
   ],
 };
 

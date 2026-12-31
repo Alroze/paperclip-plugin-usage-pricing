@@ -26,7 +26,7 @@ const guard = await import(HOST_DB).catch(() => null) as null | {
 };
 export const hostGuard = guard;
 const CORE = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).database.coreReadTables as string[];
-export const migration = readFileSync(new URL('../migrations/001_init.sql', import.meta.url), 'utf8');
+export const migration = ['001_init.sql', '002_orca.sql'].map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 const CORE_DDL = [
   'create table public.companies (id uuid primary key, budget_monthly_cents integer not null default 0)',

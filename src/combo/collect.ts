@@ -4,10 +4,12 @@
 import { PluginError, errorCode } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { credentialProblem } from '../ledger/client.ts';
+import { ORCA_COMBO_PREFIX } from '../orca/attribute.ts';
+import { insertRequests } from '../orca/db.ts';
 import { parseOrigin } from '../net/trusted-fetch.ts';
 import { fetchAnalytics, fetchCallLogs, LOG_LIMIT, type Analytics, type CallRow } from '../sources/calllogs.ts';
 import { getState, latestCatalog, setState } from '../store/db.ts';
-import { addRow, catalogRate, effectiveRate, hourKey, HOUR_MS, rateFromAnalytics, type AnalyticsRate, type Hours, type Rate } from './calc.ts';
+import { addRow, catalogRate, effectiveRate, hourKey, HOUR_MS, rateFromAnalytics, rowNumerator, type AnalyticsRate, type Hours, type Rate } from './calc.ts';
 
 export const STATE_KEY = 'combo:collector';
 const RATES_KEY = 'combo:rates';
@@ -102,6 +104,14 @@ export function absorb(s: CollectorState, rows: CallRow[], now: number, rateFor:
   return added;
 }
 
+/** The finished requests of orca-* combos in one log page, priced at what OmniRoute charges for the upstream model. */
+export const orcaRequests = (rows: CallRow[], rateFor: (model: string) => Rate | null) => rows
+  .filter((r) => !r.active && r.status === 200 && r.comboName?.startsWith(ORCA_COMBO_PREFIX))
+  .map((r) => {
+    const rate = rateFor(r.model);
+    return { id: r.id, at: r.at, combo: r.comboName!, model: r.model, input: Math.max(0, r.tokens.in - r.tokens.cacheRead), cached: r.tokens.cacheRead, cacheWrite: r.tokens.cacheWrite, output: r.tokens.out, costNum: rate ? rowNumerator(r.tokens, rate).toString() : '0', unpriced: !rate };
+  });
+
 const running = new Map<string, Promise<PollResult>>();
 
 export function pollCallLogs(host: Host, company: string, f: Fetchers = liveFetchers): Promise<PollResult> {
@@ -124,7 +134,15 @@ async function poll(host: Host, company: string, f: Fetchers): Promise<PollResul
   const catalog = await latestCatalog(host.db, company, 'omniroute');
   const wanted = new Set(rows.filter((r) => r.status === 200 && !catalogRate(r.model, catalog)).map((r) => r.model));
   const fallback = wanted.size ? await analyticsRates(host, company, auth, f, wanted) : new Map<string, Rate>();
-  const added = absorb(s, rows, now, (m) => catalogRate(m, catalog) ?? fallback.get(m) ?? null);
+  const rateFor = (m: string) => catalogRate(m, catalog) ?? fallback.get(m) ?? null;
+  const added = absorb(s, rows, now, rateFor);
+  // Orca workers' requests are also kept one by one, to be attributed by time. Every row of the page is offered again
+  // at each poll, so a failed write is retried and never counts twice. It does not hold up the combo totals.
+  try {
+    await insertRequests(host.db, company, orcaRequests(rows, rateFor));
+  } catch (e) {
+    host.log.warn('orca request log write failed', { code: errorCode(e) });
+  }
   s.lastPoll = now; s.lastOk = now; s.error = null; s.lastRows = rows.length; s.lastNew = added;
   await setState(host.db, company, STATE_KEY, s, new Date(now).toISOString());
   return { ok: true, rows: rows.length, added };
