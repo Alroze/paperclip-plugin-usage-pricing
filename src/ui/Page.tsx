@@ -11,6 +11,7 @@ import { PriceEditor } from './PriceEditor.tsx';
 import { ApiEquivalent, Banner, Btn, ErrorBox, Modal, Money, Root, Skeleton, Tabs, useCanManage, useRun } from './kit.tsx';
 
 type TabId = 'models' | 'agents' | 'unpriced' | 'activity' | 'prices';
+type ViewId = 'costs' | 'limits' | 'combos';
 const routeOf = (r: { provider: string; biller: string; model: string }) => `${r.model} (${r.provider}${r.biller === r.provider ? '' : `, ${r.biller === 'unknown' ? 'gateway' : r.biller}`})`;
 
 function RunLink({ agentId, runId }: { agentId: string | null; runId: string }) {
@@ -78,7 +79,9 @@ function PageBody({ companyId }: { companyId: string }) {
   const [data, setData] = useState<Overview | null>(null);
   // Old data stays visible while a new period or a refresh loads.
   useEffect(() => { if (query.data) setData(query.data); }, [query.data]);
-  const [tab, setTab] = useState<TabId>(() => (window.location.hash === '#unpriced' ? 'unpriced' : 'models'));
+  const [tab, setTabState] = useState<TabId>(() => (window.location.hash === '#unpriced' ? 'unpriced' : 'models'));
+  const [view, setView] = useState<ViewId>(() => (window.location.hash === '#limits' ? 'limits' : window.location.hash === '#combos' ? 'combos' : 'costs'));
+  const setTab = (t: TabId) => { setTabState(t); setView('costs'); };
   const { fees: feeLines } = useFees(companyId, data?.fees);
   const begin = usePluginAction('setup.begin');
   useEffect(() => { if (canManage) void begin({ companyId }).then((r) => { if ((r as { prices?: unknown }).prices) query.refresh(); }).catch(() => {}); }, [canManage, companyId]);
@@ -151,8 +154,11 @@ function PageBody({ companyId }: { companyId: string }) {
               {canManage && <div><Btn disabled={busy} onClick={() => act(() => download({ companyId }))}>Try again</Btn></div>}
             </Banner>
           ))}
-          {s.omniroute.url && !s.omniroute.problem && <><LimitsPanel companyId={companyId} /><ComboPanel companyId={companyId} /></>}
           {!canManage && <p className="hint">Read only. An owner or admin of this company can add, reverse and change settings.</p>}
+          {s.omniroute.url && !s.omniroute.problem && <Tabs<ViewId> idBase="up-view" value={view} onChange={setView} tabs={[['costs', 'Costs'], ['limits', 'Subscription limits'], ['combos', 'Combos']]} />}
+          {view === 'limits' && s.omniroute.url && !s.omniroute.problem && <div role="tabpanel" id="up-view-panel" aria-labelledby="up-view-tab-limits"><LimitsPanel companyId={companyId} /></div>}
+          {view === 'combos' && s.omniroute.url && !s.omniroute.problem && <div role="tabpanel" id="up-view-panel" aria-labelledby="up-view-tab-combos"><ComboPanel companyId={companyId} /></div>}
+          {(view === 'costs' || !s.omniroute.url || !!s.omniroute.problem) && <>
 
           {nothing ? <div className="card"><p>No agent usage in this period.</p><div><Btn onClick={() => setPeriod(period === 'month' ? 'last-month' : 'month')}>Change period</Btn></div></div> : (
             <>
@@ -234,6 +240,7 @@ function PageBody({ companyId }: { companyId: string }) {
             )}
             {tab === 'prices' && <p className="hint">USD per 1M tokens. List prices exclude discounts, tax, tool fees, service tiers and long-context surcharges.</p>}
           </div>
+          </>}
         </>
       )}
       {detail && <ModelDetail row={detail} onClose={() => setDetail(null)} />}

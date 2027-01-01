@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- **The Usage pricing page has tabs at the top:** Costs, Subscription limits and Combos, instead of one long page. Alerts stay above the tabs. The Costs tab keeps its own By model, By agent, Unpriced, Activity and Prices tabs. A `#limits` or `#combos` link opens that tab.
+
 ## 0.5.0
 
 - **Orca worker usage.** Orca workers' spend now appears in Paperclip. Every 15 minutes the plugin asks the Orca bridge plugin (0.17.0 or later) which workers ran, prices what they used, reports it back for the Orca pages, and, when automatic recording is on, adds one cost event per worker, model and closed hour, under the launching agent, the task and its project. These count toward budgets.
